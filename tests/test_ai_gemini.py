@@ -54,6 +54,16 @@ class GeminiProviderTests(unittest.TestCase):
 
     @patch("jobhunter.ai.gemini.time.sleep")
     @patch("jobhunter.ai.gemini.requests.post")
+    def test_exhausted_retries_report_last_google_error(self, mock_post, mock_sleep):
+        mock_post.return_value = _mock_error(503, "This model is currently experiencing high demand.")
+        with self.assertRaises(GeminiAPIError) as ctx:
+            GeminiProvider(self.cfg).generate("prompt")
+        self.assertEqual(ctx.exception.status_code, 503)
+        self.assertIn("high demand", str(ctx.exception))
+        self.assertEqual(mock_post.call_count, 3)
+
+    @patch("jobhunter.ai.gemini.time.sleep")
+    @patch("jobhunter.ai.gemini.requests.post")
     def test_client_error_raises_without_retry(self, mock_post, mock_sleep):
         mock_post.return_value = _mock_error(404, "models/x is not found")
         with self.assertRaises(GeminiAPIError) as ctx:

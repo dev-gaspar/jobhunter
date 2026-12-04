@@ -82,13 +82,16 @@ class GeminiProvider:
         return requests.post(self._url(), json=payload, headers=self._headers(), timeout=timeout)
 
     def _request(self, payload: dict, max_retries: int = 3) -> str:
+        last_transient = None  # ultima respuesta 429/5xx, para explicar el fallo final
         for attempt in range(max_retries):
             try:
                 r = self._post(payload, timeout=60)
                 if r.status_code == RATE_LIMIT_STATUS:
+                    last_transient = r
                     time.sleep((attempt + 1) * 10)
                     continue
                 if r.status_code >= 500:
+                    last_transient = r
                     time.sleep(5)
                     continue
                 _raise_for_error(r)
@@ -105,6 +108,9 @@ class GeminiProvider:
                 if attempt == max_retries - 1:
                     raise
                 time.sleep(3)
+        if last_transient is not None:
+            # Sin esto el usuario no sabe si es saturacion (503) o cuota agotada (429).
+            _raise_for_error(last_transient)
         raise Exception("Gemini API: max retries exceeded")
 
     def check_access(self, timeout: int = 10) -> None:
