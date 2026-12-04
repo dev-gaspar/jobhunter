@@ -156,11 +156,14 @@ Durante `jobhunter setup` puedes elegir el modelo de IA:
 
 | Modelo | Descripcion |
 |--------|-------------|
-| `gemini-2.5-flash` | Rapido y eficiente (por defecto) |
-| `gemini-2.5-flash-lite` | Mas ligero, menor consumo de API |
-| `gemini-2.5-pro` | Mayor calidad, mas lento |
-| `gemini-3-flash-preview` | Ultima generacion, rapido |
-| `gemini-3.1-pro-preview` | Ultima generacion, alta calidad |
+| `gemini-3.8-flash` | Rapido y eficiente (por defecto) |
+| `gemini-3.5-flash-lite` | Mas ligero, menor consumo de API |
+| `gemini-3.6-flash` | Flash de la generacion anterior |
+| `gemini-3.1-flash-lite` | Flash-Lite de la generacion anterior |
+| `gemini-4-carbon` | Ultima generacion, mayor calidad |
+| `gemini-3.1-pro-preview` | Alta calidad (preview), mas lento |
+
+Los modelos 2.5 fueron retirados por Google: si tu `config.json` tiene uno, JobHunter usa automaticamente el modelo por defecto.
 
 ### Salario en la tabla
 

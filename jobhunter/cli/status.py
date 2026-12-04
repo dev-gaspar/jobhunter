@@ -6,7 +6,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from jobhunter.banner import get_banner
-from jobhunter.config import load_config
+from jobhunter.config import get_gemini_model, load_config
 from jobhunter.constants import SESSION_DIR
 from jobhunter.storage import load_kb
 from jobhunter.ui import console
@@ -33,7 +33,7 @@ def cmd_status():
     table.add_row("Correo", cfg.get("smtp_email") or "[red]No configurado[/red]")
     table.add_row("Clave API", secret_ok(cfg.get("gemini_api_key")))
     table.add_row("Contrasena", secret_ok(cfg.get("smtp_password")))
-    table.add_row("Modelo", cfg.get("gemini_model", "gemini-2.5-flash"))
+    table.add_row("Modelo", get_gemini_model(cfg))
     table.add_row("CV", cfg.get("cv_path") or "[yellow]No configurado[/yellow]")
     table.add_row("Busqueda", cfg.get("job_types_raw") or "[yellow]No configurado[/yellow]")
     table.add_row("Queries", str(len(cfg.get("search_queries", []))))

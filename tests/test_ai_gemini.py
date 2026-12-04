@@ -2,7 +2,14 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
-from jobhunter.ai.gemini import GeminiProvider, call_gemini, call_gemini_vision
+from jobhunter.ai.gemini import (
+    GeminiAPIError,
+    GeminiProvider,
+    call_gemini,
+    call_gemini_vision,
+    clean_api_key,
+)
+from jobhunter.constants import DEFAULT_GEMINI_MODEL
 
 
 def _mock_response(status_code=200, text="respuesta ok"):
@@ -11,18 +18,88 @@ def _mock_response(status_code=200, text="respuesta ok"):
     r.json.return_value = {
         "candidates": [{"content": {"parts": [{"text": text}]}}]
     }
-    r.raise_for_status = MagicMock()
+    return r
+
+
+def _mock_error(status_code, message):
+    r = MagicMock()
+    r.status_code = status_code
+    r.json.return_value = {"error": {"code": status_code, "message": message}}
     return r
 
 
 class GeminiProviderTests(unittest.TestCase):
     def setUp(self):
-        self.cfg = {"gemini_api_key": "FAKEKEY", "gemini_model": "gemini-2.5-flash"}
+        self.cfg = {"gemini_api_key": "FAKEKEY", "gemini_model": "gemini-3.5-flash-lite"}
 
-    def test_url_contains_model_and_key(self):
+    def test_url_contains_model_but_not_key(self):
         url = GeminiProvider(self.cfg)._url()
-        self.assertIn("gemini-2.5-flash", url)
-        self.assertIn("FAKEKEY", url)
+        self.assertIn("gemini-3.5-flash-lite:generateContent", url)
+        self.assertNotIn("FAKEKEY", url)
+        self.assertNotIn("key=", url)
+
+    @patch("jobhunter.ai.gemini.requests.post")
+    def test_key_sent_in_header(self, mock_post):
+        mock_post.return_value = _mock_response()
+        GeminiProvider(self.cfg).generate("p")
+        headers = mock_post.call_args.kwargs["headers"]
+        self.assertEqual(headers["x-goog-api-key"], "FAKEKEY")
+
+    def test_retired_model_falls_back_to_default(self):
+        cfg = {"gemini_api_key": "K", "gemini_model": "gemini-2.5-flash"}
+        self.assertEqual(GeminiProvider(cfg).model, DEFAULT_GEMINI_MODEL)
+
+    def test_missing_model_uses_default(self):
+        self.assertEqual(GeminiProvider({"gemini_api_key": "K"}).model, DEFAULT_GEMINI_MODEL)
+
+    @patch("jobhunter.ai.gemini.time.sleep")
+    @patch("jobhunter.ai.gemini.requests.post")
+    def test_client_error_raises_without_retry(self, mock_post, mock_sleep):
+        mock_post.return_value = _mock_error(404, "models/x is not found")
+        with self.assertRaises(GeminiAPIError) as ctx:
+            GeminiProvider(self.cfg).generate("prompt")
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.assertIn("is not found", ctx.exception.message)
+        self.assertEqual(mock_post.call_count, 1)
+
+    @patch("jobhunter.ai.gemini.requests.post")
+    @patch("jobhunter.ai.gemini.requests.get")
+    def test_check_access_reads_model_metadata_without_generating(self, mock_get, mock_post):
+        mock_get.return_value = _mock_response()
+        GeminiProvider(self.cfg).check_access()
+        mock_post.assert_not_called()
+        url = mock_get.call_args.args[0]
+        self.assertTrue(url.endswith("/models/gemini-3.5-flash-lite"))
+        self.assertNotIn("FAKEKEY", url)
+        self.assertEqual(mock_get.call_args.kwargs["headers"]["x-goog-api-key"], "FAKEKEY")
+        self.assertEqual(mock_get.call_args.kwargs["timeout"], 10)
+
+    @patch("jobhunter.ai.gemini.requests.get")
+    def test_check_access_raises_without_retry(self, mock_get):
+        mock_get.return_value = _mock_error(401, "API key not valid.")
+        with self.assertRaises(GeminiAPIError):
+            GeminiProvider(self.cfg).check_access()
+        self.assertEqual(mock_get.call_count, 1)
+
+    @patch("jobhunter.ai.gemini.requests.get")
+    def test_check_access_accepts_overload_and_quota(self, mock_get):
+        # 503/429 llegan con la clave ya autenticada: no son un rechazo.
+        for status in (503, 429):
+            mock_get.reset_mock()
+            mock_get.return_value = _mock_error(status, "This model is currently experiencing high demand.")
+            GeminiProvider(self.cfg).check_access()
+            self.assertEqual(mock_get.call_count, 1)
+
+    @patch("jobhunter.ai.gemini.requests.get")
+    def test_error_without_json_body_uses_reason(self, mock_get):
+        r = MagicMock()
+        r.status_code = 403
+        r.reason = "Forbidden"
+        r.json.side_effect = ValueError("no json")
+        mock_get.return_value = r
+        with self.assertRaises(GeminiAPIError) as ctx:
+            GeminiProvider(self.cfg).check_access()
+        self.assertEqual(ctx.exception.message, "Forbidden")
 
     @patch("jobhunter.ai.gemini.requests.post")
     def test_generate_returns_text(self, mock_post):
@@ -70,9 +147,29 @@ class GeminiProviderTests(unittest.TestCase):
         self.assertEqual(parts[1]["inline_data"]["data"], "BASE64DATA")
 
 
+class CleanApiKeyTests(unittest.TestCase):
+    def test_removes_whitespace_and_line_breaks(self):
+        self.assertEqual(clean_api_key(" \rAQ.Ab-cd_9\n\t"), "AQ.Ab-cd_9")
+
+    def test_removes_invisible_and_control_chars(self):
+        self.assertEqual(clean_api_key("﻿AQ.​Ab\x00cd"), "AQ.Abcd")
+
+    def test_removes_bracketed_paste_markers(self):
+        self.assertEqual(clean_api_key("\x1b[200~AQ.Abcd\x1b[201~"), "AQ.Abcd")
+
+    def test_none_is_empty(self):
+        self.assertEqual(clean_api_key(None), "")
+
+    @patch("jobhunter.ai.gemini.requests.post")
+    def test_provider_sends_clean_key(self, mock_post):
+        mock_post.return_value = _mock_response()
+        GeminiProvider({"gemini_api_key": "AQ.key\r\n"}).generate("p")
+        self.assertEqual(mock_post.call_args.kwargs["headers"]["x-goog-api-key"], "AQ.key")
+
+
 class LegacyWrappersTests(unittest.TestCase):
     def setUp(self):
-        self.cfg = {"gemini_api_key": "FAKEKEY", "gemini_model": "gemini-2.5-flash"}
+        self.cfg = {"gemini_api_key": "FAKEKEY", "gemini_model": DEFAULT_GEMINI_MODEL}
 
     @patch("jobhunter.ai.gemini.requests.post")
     def test_call_gemini_wrapper(self, mock_post):

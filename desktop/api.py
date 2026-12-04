@@ -13,8 +13,8 @@ import threading
 import webbrowser
 
 from jobhunter import service
-from jobhunter.ai.gemini import call_gemini
-from jobhunter.config import load_config, save_config
+from jobhunter.ai.gemini import call_gemini, clean_api_key
+from jobhunter.config import get_gemini_model, load_config, save_config
 from jobhunter.constants import BASE_DIR, GEMINI_MODELS, VERSION
 from jobhunter.storage import load_kb
 
@@ -101,7 +101,7 @@ class Bridge:
                 "smtp_email": cfg.get("smtp_email", ""),
                 "smtp_set": bool(cfg.get("smtp_password")),
                 "gemini_key_masked": _mask(cfg.get("gemini_api_key", "")),
-                "model": cfg.get("gemini_model", "gemini-2.5-flash"),
+                "model": get_gemini_model(cfg),
                 "models": GEMINI_MODELS,
                 "cv_template": cfg.get("cv_template", DEFAULT_TEMPLATE),
                 "templates": [
@@ -138,11 +138,12 @@ class Bridge:
 
     def validate_gemini_key(self, key):
         try:
-            res = service.validate_gemini_key(key)
+            cfg = load_config()
+            # El onboarding guarda el modelo elegido antes de validar la clave.
+            res = service.validate_gemini_key(key, get_gemini_model(cfg))
             if not res["ok"]:
                 return _err(res["error"])
-            cfg = load_config()
-            cfg["gemini_api_key"] = (key or "").replace(" ", "")
+            cfg["gemini_api_key"] = clean_api_key(key)
             save_config(cfg)
             return _ok()
         except Exception as e:

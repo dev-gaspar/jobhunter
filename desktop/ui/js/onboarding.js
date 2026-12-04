@@ -109,12 +109,12 @@ window.Onboarding = (function () {
         '<button class="btn btn-outline btn-sm" id="open-aistudio">Abrir Google AI Studio ↗</button></div>' +
       '</div>' +
       '<div class="field"><label>2 · Pega tu clave aqui</label>' +
-        '<input class="input mono" id="ob-key" type="password" placeholder="AIza..." value="">' +
+        '<input class="input mono" id="ob-key" type="password" placeholder="Pega tu clave" value="">' +
         '<div class="input-msg" id="key-msg">' + (S.onboarding.has_key ? '<span class="ok">✓ Ya tienes una clave guardada (' + esc(S.gemini_key_masked) + '). Continua o pega una nueva.</span>' : '') + '</div>' +
       '</div>' +
       '<div class="field"><label>Modelo de IA</label>' +
         '<select class="input" id="ob-model">' + models + '</select>' +
-        '<span class="hint">gemini-2.5-flash es rapido y suficiente para empezar. Puedes cambiarlo luego en Ajustes.</span>' +
+        '<span class="hint">gemini-3.8-flash es rapido y suficiente para empezar. Puedes cambiarlo luego en Ajustes.</span>' +
       '</div>'
     );
     qs('#open-aistudio').addEventListener('click', () => api('open_url', 'https://aistudio.google.com/apikey'));

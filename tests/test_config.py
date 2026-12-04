@@ -57,5 +57,22 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(loaded["city"], "Bogota")
 
 
+class GetGeminiModelTests(unittest.TestCase):
+    def test_keeps_supported_model(self):
+        from jobhunter.config import get_gemini_model
+        self.assertEqual(get_gemini_model({"gemini_model": "gemini-3.5-flash-lite"}), "gemini-3.5-flash-lite")
+
+    def test_retired_model_falls_back_to_default(self):
+        from jobhunter.config import get_gemini_model
+        from jobhunter.constants import DEFAULT_GEMINI_MODEL
+        self.assertEqual(get_gemini_model({"gemini_model": "gemini-2.5-flash"}), DEFAULT_GEMINI_MODEL)
+
+    def test_missing_or_empty_config_uses_default(self):
+        from jobhunter.config import get_gemini_model
+        from jobhunter.constants import DEFAULT_GEMINI_MODEL
+        self.assertEqual(get_gemini_model({}), DEFAULT_GEMINI_MODEL)
+        self.assertEqual(get_gemini_model(None), DEFAULT_GEMINI_MODEL)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -21,15 +21,21 @@ CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 SESSION_DIR = os.path.join(BASE_DIR, ".session")
 KB_PATH = os.path.join(BASE_DIR, "knowledge.json")
 
-VERSION = "2.0.1"
+VERSION = "2.0.2"
 
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+
+# Modelos vigentes segun https://ai.google.dev/gemini-api/docs/models.
+# Los 2.5 se retiraron (dic-2026) y las claves nuevas no tienen acceso a ellos.
+# El primero es el default: el setup del CLI lo ofrece como opcion 1.
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.5-pro",
-    "gemini-3-flash-preview",
+    DEFAULT_GEMINI_MODEL,
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-4-carbon",
     "gemini-3.1-pro-preview",
-    "gemini-3.1-flash-lite-preview",
 ]
 
 TIME_FILTERS = {
