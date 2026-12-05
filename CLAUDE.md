@@ -119,4 +119,4 @@ All CLI output, prompts, and user-facing text is in **Spanish**. Agent prompts a
 ## CI/CD
 
 - `.github/workflows/deploy.yml` — pushes `web/` to GitHub Pages on changes to `web/` only
-- `.github/workflows/release.yml` — on tag push (v*), validates installers, creates GitHub release
+- `.github/workflows/release.yml` — on every push to `main` (each merged PR): builds the Windows installer and publishes release `vX.Y.Z` with it. The version is `VERSION` from `constants.py` if it beats the last tag, else the last tag's next patch; it is stamped into the build (constants.py + version_info.txt), not committed. Bump `VERSION` in the PR for a minor/major. The landing and README link to `releases/latest/download/JobHunterSetup-x64.exe`, so the asset name must not change.
