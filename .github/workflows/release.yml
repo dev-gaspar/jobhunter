@@ -2,24 +2,66 @@ name: Release Installer
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+# Un release a la vez: dos merges seguidos no pueden calcular la misma version
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   build-windows:
     name: Instalador de Windows
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # trae los tags v* para calcular la version
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: pip
+
+      - name: Calcular la version del release y fijarla en el build
+        id: version
+        shell: python
+        run: |
+          import os, re, subprocess
+
+          def semver(s):
+              m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", s)
+              return tuple(int(x) for x in m.groups()) if m else None
+
+          src = open("jobhunter/constants.py", encoding="utf-8").read()
+          code = semver(re.search(r'^VERSION = "([^"]*)"', src, re.M).group(1))
+          assert code, "VERSION de jobhunter/constants.py no es X.Y.Z"
+          tags = subprocess.run(["git", "tag", "-l", "v*"], capture_output=True, text=True, check=True).stdout.split()
+          last = max([t for t in map(semver, tags) if t], default=(0, 0, 0))
+          # Cada merge a main publica: si nadie subio VERSION, se sube el patch del ultimo tag
+          v = code if code > last else (last[0], last[1], last[2] + 1)
+          version = "%d.%d.%d" % v
+
+          # El build lleva la version del tag: la app la compara con el ultimo release para avisar updates
+          src, n = re.subn(r'^VERSION = "[^"]*"', 'VERSION = "%s"' % version, src, count=1, flags=re.M)
+          assert n == 1
+          open("jobhunter/constants.py", "w", encoding="utf-8").write(src)
+          path = "desktop/packaging/version_info.txt"
+          info = open(path, encoding="utf-8").read()
+          info, n1 = re.subn(r"(filevers|prodvers)=\(\d+, \d+, \d+, \d+\)", r"\g<1>=(%d, %d, %d, 0)" % v, info)
+          info, n2 = re.subn(r'("(?:File|Product)Version", ")[^"]*"', r'\g<1>%s"' % version, info)
+          assert (n1, n2) == (2, 2), "version_info.txt cambio de formato"
+          open(path, "w", encoding="utf-8").write(info)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("version=%s\n" % version)
+          print("Release v" + version)
 
       - name: Instalar dependencias de build
         run: |
@@ -61,6 +103,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     needs: build-windows
+    # Lanzado a mano desde otra rama solo ensaya el build; publicar, solo desde main
+    if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
 
@@ -77,8 +121,9 @@ jobs:
 
       - name: Crear Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
         with:
+          tag_name: v${{ needs.build-windows.outputs.version }}
+          target_commitish: ${{ github.sha }}
           files: |
             dist/JobHunterSetup-x64.exe
             install.sh

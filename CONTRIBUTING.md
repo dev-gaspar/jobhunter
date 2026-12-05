@@ -37,12 +37,12 @@ tests/                   unittest, un test por modulo
 .github/workflows/
 |-- ci.yml               tests en matriz Python 3.10-3.13 + smoke
 |-- deploy.yml           GitHub Pages
-|-- release.yml          release al hacer tag v*
+|-- release.yml          release en cada merge a main
 ```
 
 ## Flujo de ramas
 
-- **`main`** es la rama estable. Los releases se sacan de aqui.
+- **`main`** es la rama estable. Cada merge a `main` publica un release con el instalador: su version es la `VERSION` de `jobhunter/constants.py` si supera al ultimo tag; si no, el patch siguiente. Para un minor o un major, sube `VERSION` en el PR.
 - **`dev`** es la rama de integracion. Todas las features entran aqui.
 - **`feature-xxx`** son ramas de features. Merge a `dev` via PR.
 - **Nunca push directo a `main`.** Solo merges desde `dev` via PR con CI verde y una aprobacion.
