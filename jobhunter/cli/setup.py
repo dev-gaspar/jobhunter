@@ -5,12 +5,13 @@ import json
 import os
 import re
 
+from rich.markup import escape
 from rich.panel import Panel
 from rich.prompt import Prompt
 
-from jobhunter.ai.gemini import call_gemini
+from jobhunter.ai.gemini import call_gemini, clean_api_key
 from jobhunter.banner import get_banner
-from jobhunter.config import load_config, save_config
+from jobhunter.config import get_gemini_model, load_config, save_config
 from jobhunter.constants import BACK, GEMINI_MODELS, SESSION_DIR
 from jobhunter.scraper import do_linkedin_login
 from jobhunter.service import extract_profile_from_cv, validate_gemini_key, verify_smtp
@@ -179,21 +180,22 @@ def cmd_setup():
             if not key:
                 console.print("  [red]Obligatoria.[/red]")
                 continue
-            key = key.replace(" ", "")
+            key = clean_api_key(key)
             with console.status("  [dim]Verificando...[/dim]"):
                 res = validate_gemini_key(key)
             if res["ok"]:
                 cfg["gemini_api_key"] = key
                 console.print("  [green]>[/green] Clave valida")
                 break
-            console.print("  [red]![/red] Clave invalida. Intenta de nuevo.")
+            console.print("  [red]![/red] " + escape(res["error"]) + " Intenta de nuevo.")
         console.print()
-        current = cfg.get("gemini_model", "gemini-2.5-flash")
+        current = get_gemini_model(cfg)
         console.print(f"  [bold]Modelo[/bold] [dim](Enter para mantener {current})[/dim]")
         for i, m in enumerate(GEMINI_MODELS, 1):
             marker = " [green]<< actual[/green]" if m == current else ""
             console.print(f"  [cyan]{i}.[/cyan] {m}{marker}")
-        default_idx = str(GEMINI_MODELS.index(current) + 1 if current in GEMINI_MODELS else 1)
+        default_idx = str(GEMINI_MODELS.index(current) + 1)
+        cfg["gemini_model"] = current
         choice = _ask("  Selecciona", default=default_idx)
         if choice is None: return "back"
         try:

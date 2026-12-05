@@ -26,8 +26,8 @@
     smtp_email: forceOnboarding ? '' : 'jose@gmail.com',
     smtp_set: !forceOnboarding,
     gemini_key_masked: forceOnboarding ? '' : 'AIza***',
-    model: 'gemini-2.5-flash',
-    models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro', 'gemini-3-flash-preview', 'gemini-3.1-pro-preview', 'gemini-3.1-flash-lite-preview'],
+    model: 'gemini-3.8-flash',
+    models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-4-carbon', 'gemini-3.1-pro-preview'],
     cv_template: 'modern',
     templates: [
       { key: 'modern', name: 'Modern', description: 'Limpio con acentos de color' },

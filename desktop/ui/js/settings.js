@@ -166,7 +166,7 @@ window.Settings = (function () {
       '<div class="modal-head"><div class="card-title">Cambiar clave de Gemini</div></div>' +
       '<div class="modal-body">' +
         '<div class="field"><label>Nueva clave API</label>' +
-        '<input class="input mono" id="m-key" type="password" placeholder="AIza...">' +
+        '<input class="input mono" id="m-key" type="password" placeholder="Pega tu clave">' +
         '<span class="hint">Creala gratis en Google AI Studio.</span></div>' +
         '<button class="btn btn-ghost btn-sm" id="m-open">Abrir Google AI Studio ↗</button>' +
         '<div class="input-msg" id="m-msg"></div>' +

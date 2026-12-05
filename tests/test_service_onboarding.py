@@ -4,6 +4,9 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
+import requests
+
+from jobhunter.constants import DEFAULT_GEMINI_MODEL
 from jobhunter.service import (
     extract_profile_from_cv,
     has_linkedin_session,
@@ -16,20 +19,72 @@ from jobhunter.service import (
 CFG = {"gemini_api_key": "k", "gemini_model": "gemini-2.5-flash"}
 
 
-class TestValidateKey(unittest.TestCase):
-    @patch("jobhunter.service.requests.post")
-    def test_valid_key(self, m_post):
-        m_post.return_value = MagicMock()
-        res = validate_gemini_key("AIza test")
-        self.assertTrue(res["ok"])
-        called_url = m_post.call_args.args[0]
-        self.assertIn("AIzatest", called_url)  # espacios removidos
+def _http_response(status_code, message=""):
+    r = MagicMock()
+    r.status_code = status_code
+    r.json.return_value = {"error": {"code": status_code, "message": message}}
+    return r
 
-    @patch("jobhunter.service.requests.post", side_effect=RuntimeError("403"))
+
+class TestValidateKey(unittest.TestCase):
+    @patch("jobhunter.ai.gemini.requests.get")
+    def test_valid_key(self, m_post):
+        m_post.return_value = _http_response(200)
+        res = validate_gemini_key("AQ.Ab test")
+        self.assertTrue(res["ok"])
+        self.assertEqual(m_post.call_args.kwargs["headers"]["x-goog-api-key"], "AQ.Abtest")  # espacios removidos
+        self.assertNotIn("AQ.Abtest", m_post.call_args.args[0])
+        self.assertIn(DEFAULT_GEMINI_MODEL, m_post.call_args.args[0])
+
+    @patch("jobhunter.ai.gemini.requests.get")
+    def test_validates_with_given_model(self, m_post):
+        m_post.return_value = _http_response(200)
+        validate_gemini_key("AQ.key", "gemini-3.5-flash-lite")
+        self.assertIn("gemini-3.5-flash-lite", m_post.call_args.args[0])
+
+    @patch("jobhunter.ai.gemini.requests.get")
     def test_invalid_key(self, m_post):
-        res = validate_gemini_key("bad")
+        m_post.return_value = _http_response(400, "API key not valid.")
+        res = validate_gemini_key("bad-secret")
         self.assertFalse(res["ok"])
-        self.assertTrue(res["error"])
+        self.assertIn("Clave invalida", res["error"])
+        self.assertNotIn("bad-secret", res["error"])
+
+    @patch("jobhunter.ai.gemini.requests.get")
+    def test_model_not_available(self, m_post):
+        m_post.return_value = _http_response(404, "models/x is not found")
+        res = validate_gemini_key("AQ.secret", "gemini-3.6-flash")
+        self.assertFalse(res["ok"])
+        self.assertIn("gemini-3.6-flash", res["error"])
+        self.assertNotIn("AQ.secret", res["error"])
+
+    @patch("jobhunter.ai.gemini.requests.get",
+           side_effect=requests.exceptions.ConnectionError("https://x?key=AQ.secret"))
+    def test_network_error_hides_details(self, m_post):
+        res = validate_gemini_key("AQ.secret")
+        self.assertFalse(res["ok"])
+        self.assertNotIn("AQ.secret", res["error"])
+        self.assertIn("ConnectionError", res["error"])
+
+    @patch("jobhunter.ai.gemini.requests.get")
+    def test_overloaded_model_still_validates_key(self, m_post):
+        m_post.return_value = _http_response(503, "This model is currently experiencing high demand.")
+        res = validate_gemini_key("AQ.valid")
+        self.assertTrue(res["ok"])
+
+    @patch("jobhunter.ai.gemini.requests.get")
+    def test_pasted_line_breaks_are_cleaned(self, m_post):
+        m_post.return_value = _http_response(200)
+        res = validate_gemini_key("\rAQ.pasted\r\n")
+        self.assertTrue(res["ok"])
+        self.assertEqual(m_post.call_args.kwargs["headers"]["x-goog-api-key"], "AQ.pasted")
+
+    @patch("jobhunter.ai.gemini.requests.get",
+           side_effect=requests.exceptions.InvalidHeader("bad header"))
+    def test_invalid_header_reports_bad_characters(self, m_post):
+        res = validate_gemini_key("AQ.raro")
+        self.assertFalse(res["ok"])
+        self.assertIn("caracteres no validos", res["error"])
 
     def test_empty_key(self):
         res = validate_gemini_key("")

@@ -66,6 +66,37 @@ class TestState(unittest.TestCase):
         self.assertTrue(data["gemini_key_masked"].startswith("AIza"))
         self.assertTrue(data["onboarding"]["has_smtp"])
 
+    @patch("desktop.api.service.has_linkedin_session", return_value=True)
+    @patch("desktop.api.load_config", return_value=CFG)
+    def test_state_replaces_retired_model(self, m_cfg, m_sess):
+        from jobhunter.constants import DEFAULT_GEMINI_MODEL
+        bridge, _ = make_bridge()
+        data = bridge.get_state()["data"]
+        self.assertEqual(data["model"], DEFAULT_GEMINI_MODEL)
+        self.assertIn(data["model"], data["models"])
+
+
+class TestValidateGeminiKey(unittest.TestCase):
+    @patch("desktop.api.save_config")
+    @patch("desktop.api.load_config", return_value={"gemini_model": "gemini-3.5-flash-lite"})
+    @patch("desktop.api.service.validate_gemini_key", return_value={"ok": True, "error": None})
+    def test_validates_with_saved_model_and_saves_key(self, m_validate, m_cfg, m_save):
+        bridge, _ = make_bridge()
+        res = bridge.validate_gemini_key("AQ.new key")
+        self.assertTrue(res["ok"])
+        m_validate.assert_called_once_with("AQ.new key", "gemini-3.5-flash-lite")
+        self.assertEqual(m_save.call_args.args[0]["gemini_api_key"], "AQ.newkey")
+
+    @patch("desktop.api.save_config")
+    @patch("desktop.api.load_config", return_value={})
+    @patch("desktop.api.service.validate_gemini_key",
+           return_value={"ok": False, "error": "Clave invalida o sin permisos"})
+    def test_invalid_key_is_not_saved(self, m_validate, m_cfg, m_save):
+        bridge, _ = make_bridge()
+        res = bridge.validate_gemini_key("bad")
+        self.assertFalse(res["ok"])
+        m_save.assert_not_called()
+
 
 class TestSearch(unittest.TestCase):
     @patch("desktop.api.load_kb", return_value={"runs": [], "applications": [], "rejected_companies": []})

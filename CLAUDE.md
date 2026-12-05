@@ -40,7 +40,7 @@ Unit tests: `python -m unittest discover -s tests -p "test_*.py"`. Manual E2E: `
 3. **Email Writer Agent** — creates short, human-sounding application emails (~100 words) with concrete achievements. Receives CV data for coherence.
 4. **Optimizer Agent** — analyzes profile + history to suggest better search queries
 
-All agents call Gemini via direct HTTP POST (`call_gemini()` / `call_gemini_vision()`), not SDK. Retry logic with exponential backoff handles 429/5xx errors.
+All agents call Gemini via direct HTTP POST (`call_gemini()` / `call_gemini_vision()`), not SDK. Retry logic with exponential backoff handles 429/5xx errors; other 4xx raise `GeminiAPIError` without retrying. The API key goes in the `x-goog-api-key` header, never in the URL (new AI Studio "auth keys" start with `AQ.`). Models live only in `constants.py` (`DEFAULT_GEMINI_MODEL`, `GEMINI_MODELS`); always read the active one with `config.get_gemini_model(cfg)`, which falls back to the default for retired models.
 
 ### Pipeline (6 Phases)
 

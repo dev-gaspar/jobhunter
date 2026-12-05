@@ -26,7 +26,7 @@ from jobhunter.agents.cv import agent_cv
 from jobhunter.agents.email import agent_email
 from jobhunter.agents.filter import agent_filter
 from jobhunter.agents.query_generator import generate_queries
-from jobhunter.ai.gemini import call_gemini_vision
+from jobhunter.ai.gemini import GeminiAPIError, GeminiProvider, call_gemini_vision, clean_api_key
 from jobhunter.browser import find_chrome, kill_playwright_zombies
 from jobhunter.config import save_config
 from jobhunter.constants import BASE_DIR, SESSION_DIR
@@ -238,18 +238,40 @@ Adapta las categorias de skills al perfil real de la persona (no asumas que es t
 SOLO JSON valido."""
 
 
-def validate_gemini_key(key):
-    """Valida una API key de Gemini con una llamada de prueba (como el setup)."""
-    key = (key or "").replace(" ", "")
+def _gemini_error_message(error, model):
+    """Traduce un GeminiAPIError a un mensaje en espanol para el usuario."""
+    detail = " (" + error.message + ")"
+    if error.status_code == 404:
+        return ("El modelo " + model + " no esta disponible para tu clave. "
+                "Elige otro modelo e intentalo de nuevo." + detail)
+    if error.status_code in (400, 401, 403):
+        return ("Clave invalida o sin permisos para la API de Gemini. Revisa que sea correcta; "
+                "si es una clave antigua (AIza...), crea una nueva en Google AI Studio." + detail)
+    return "No se pudo verificar la clave." + detail
+
+
+def validate_gemini_key(key, model=None):
+    """Valida una API key de Gemini con una llamada minima al modelo dado.
+
+    Sin modelo (o con uno retirado) usa el modelo por defecto. Los mensajes de
+    error nunca incluyen la clave.
+    """
+    key = clean_api_key(key)
     if not key:
         return {"ok": False, "error": "La clave es obligatoria."}
+    provider = GeminiProvider({"gemini_api_key": key, "gemini_model": model})
     try:
-        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + key
-        r = requests.post(url, json={"contents": [{"parts": [{"text": "test"}]}]}, timeout=10)
-        r.raise_for_status()
+        provider.check_access()
         return {"ok": True, "error": None}
-    except Exception as e:
-        return {"ok": False, "error": "Clave invalida. Revisa que sea correcta. (" + str(e) + ")"}
+    except GeminiAPIError as e:
+        return {"ok": False, "error": _gemini_error_message(e, provider.model)}
+    except requests.exceptions.InvalidHeader:
+        return {"ok": False, "error": "La clave contiene caracteres no validos. "
+                                      "Copiala de nuevo desde Google AI Studio."}
+    except requests.exceptions.RequestException as e:
+        # Solo el tipo de error: el texto de requests podria incluir datos de la peticion.
+        return {"ok": False, "error": "No se pudo conectar con Gemini (" + type(e).__name__ + "). "
+                                      "Revisa tu conexion a internet."}
 
 
 def verify_smtp(email, password):
