@@ -45,7 +45,7 @@ All agents call Gemini via direct HTTP POST (`call_gemini()` / `call_gemini_visi
 ### Pipeline (6 Phases)
 
 1. **Scrape** — `scrape_posts()`: LinkedIn search, scroll, expand text, extract emails
-2. **Analyze** — `agent_filter()`: Gemini filters for real, relevant offers
+2. **Analyze** — `agent_filter()`: Gemini filters for real, relevant offers, one call per post using only that post's text (screenshots taken after all queries used to attach another post's content)
 3. **Deduplicate** — `service._filter_offers`: drops job-seeker contacts (`offers.looks_like_job_seeker_contact`; the filter agent also rejects `post_type: "job_seeker"`), dedupes the batch by recipient and by normalized title+company, then applies blacklist, a 30-day cooldown per job+company and a 60-day cooldown per recipient email (`OFFER_COOLDOWN_DAYS` / `RECIPIENT_COOLDOWN_DAYS` in `constants.py`). Saved queries phrased like a job seeker ("busco ...") are skipped (`query_generator.is_job_seeker_query`).
 4. **Select** — interactive user picks or `--auto`
 5. **Generate** — `agent_cv()` + `agent_email()` per selected offer

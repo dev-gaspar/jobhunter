@@ -2,7 +2,7 @@
 """Agente 1: filtra posts de LinkedIn y detecta ofertas reales relevantes al perfil."""
 import json
 
-from jobhunter.ai.gemini import GeminiQuotaExhaustedError, call_gemini, call_gemini_vision
+from jobhunter.ai.gemini import GeminiQuotaExhaustedError, call_gemini
 from jobhunter.offers import extract_emails, normalize_email
 
 # search_languages ("1"=es, "2"=en, "3"=es+en) tambien define en que idiomas
@@ -65,29 +65,13 @@ def _not_analyzed(reason):
     return {"is_job": False, "analysis_failed": True, "relevance_reason": reason}
 
 
-def agent_filter(cfg, text, ss=None):
+def agent_filter(cfg, text):
     """Analiza un post de LinkedIn y devuelve dict con is_job / is_relevant / datos.
 
     Si la IA falla marca analysis_failed=True. La cuota diaria agotada se
     propaga (GeminiQuotaExhaustedError): afecta a todos los posts siguientes.
     """
     emails = extract_emails(text)
-    if ss:
-        try:
-            r = call_gemini_vision(
-                cfg,
-                'Extrae emails y detalles de este post LinkedIn. JSON: {"email":"email o null","details":"detalles"}',
-                ss,
-            )
-            d = json.loads(r)
-            if d.get("email") and d["email"] != "null":
-                emails.append(d["email"])
-            if d.get("details"):
-                text += "\n" + d["details"]
-        except GeminiQuotaExhaustedError:
-            raise
-        except Exception:
-            pass
 
     profile = cfg.get("profile", {})
     job_types = cfg.get("job_types_raw", "")

@@ -264,7 +264,7 @@ def cmd_run(
     blacklist_info = "  ·  " + str(stats["blacklisted"]) + " bloqueadas" if stats.get("blacklisted") else ""
     console.print(
         f"  [bold]{stats['filter_accepted']}[/bold] ofertas  ·  "
-        f"[green]{len(offers)}[/green] con email  ·  "
+        f"[green]{len(offers)}[/green] disponibles  ·  "
         f"[dim]{stats['batch_dupes']} duplicadas  ·  {stats['offers_no_email']} sin email{blacklist_info}[/dim]"
     )
     _print_filter_notes(stats)

@@ -21,11 +21,10 @@ def _kb(**over):
     return kb
 
 
-def _post(text, emails, index=0, url="https://lnkd.in/x"):
+def _post(text, emails, url="https://lnkd.in/x"):
     return {
         "text": text,
         "emails_found": emails,
-        "index": index,
         "author_url": None,
         "author_name": None,
         "post_url": url,
@@ -56,7 +55,6 @@ def _fake_playwright(page_url="https://www.linkedin.com/feed/"):
     """Construye el mock del context manager sync_playwright()."""
     page = MagicMock()
     page.url = page_url
-    page.query_selector_all.return_value = []
     browser = MagicMock()
     browser.pages = [page]
     p = MagicMock()
@@ -117,9 +115,9 @@ class TestGuards(SearchBase):
 
 class TestHappyPath(SearchBase):
     def test_full_flow(self):
-        p1 = _post("oferta real con email " + "a" * 100, ["hr@techco.com"], index=0)
-        p2 = _post("texto sin email " + "b" * 60, [], index=1)
-        p3 = _post("oferta irrelevante " + "c" * 100, ["x@y.com"], index=2)
+        p1 = _post("oferta real con email " + "a" * 100, ["hr@techco.com"])
+        p2 = _post("texto sin email " + "b" * 60, [])
+        p3 = _post("oferta irrelevante " + "c" * 100, ["x@y.com"])
         dup = dict(p1)
         res = self.run_search(
             scrape_side_effect=[[p1, p2], [dup, p3]],
@@ -148,6 +146,19 @@ class TestHappyPath(SearchBase):
         ])
         self.assertIn("progress", names)
         self.assertIn("decision", names)
+
+    def test_each_post_is_analyzed_only_with_its_own_text(self):
+        # Antes se adjuntaba una captura de la ultima pagina y se mezclaban posts.
+        first = _post("busco empleo " + "a" * 100, ["ana@gmail.com"])
+        last = _post("vacante backend " + "b" * 100, ["hr@techco.com"])
+        cm, page = _fake_playwright()
+        with patch("jobhunter.service.sync_playwright", return_value=cm), \
+             patch("jobhunter.service.scrape_posts", side_effect=[[first], [last]]), \
+             patch("jobhunter.service.agent_filter", return_value={"is_job": False}) as mock_filter:
+            search_offers(CFG, _kb(), on_event=self.on_event, pace=False)
+        self.assertEqual([c.args for c in mock_filter.call_args_list],
+                         [(CFG, first["text"]), (CFG, last["text"])])
+        page.query_selector_all.assert_not_called()
 
     def test_short_text_skipped(self):
         p1 = _post("corto", ["a@b.com"])
@@ -206,7 +217,7 @@ class TestFilters(SearchBase):
 
     def test_batch_dedupe_by_recipient_with_different_titles(self):
         p1 = _post("oferta uno " + "a" * 100, ["hr@techco.com"])
-        p2 = _post("oferta dos " + "b" * 100, ["hr@techco.com"], index=1)
+        p2 = _post("oferta dos " + "b" * 100, ["hr@techco.com"])
         res = self.run_search(
             scrape_side_effect=[[p1, p2], []],
             filter_side_effect=[
@@ -253,7 +264,7 @@ class TestFilters(SearchBase):
 
 class TestIncompleteAnalysis(SearchBase):
     def _posts(self, n):
-        return [_post("oferta " + str(i) + " " + "a" * 100, ["hr" + str(i) + "@techco.com"], index=i)
+        return [_post("oferta " + str(i) + " " + "a" * 100, ["hr" + str(i) + "@techco.com"])
                 for i in range(n)]
 
     def test_daily_quota_stops_and_keeps_offers_found_so_far(self):

@@ -10,7 +10,6 @@ y nunca imprime ni pregunta nada. Eventos emitidos por search_offers:
   ("progress", {"phase": str, "current": int, "total": int, "msg": str})
   ("decision", {...decision del agent_filter, ver pipeline...})
 """
-import base64
 import json
 import os
 import random
@@ -178,17 +177,6 @@ def search_offers(cfg, kb, time_filter="24h", on_event=None, pace=True):
                 if pace:
                     time.sleep(random.uniform(2, 5))
 
-            # Screenshots (opcional, rapido)
-            text_boxes = page.query_selector_all('span[data-testid="expandable-text-box"]')
-            for post in all_posts:
-                post["screenshots"] = []
-                try:
-                    if post["index"] < len(text_boxes):
-                        ss = text_boxes[post["index"]].screenshot()
-                        post["screenshots"].append(base64.b64encode(ss).decode())
-                except Exception:
-                    pass
-
             browser.close()
     except KeyboardInterrupt:
         return _error("cancelled", "Cancelado por el usuario.")
@@ -234,9 +222,8 @@ def search_offers(cfg, kb, time_filter="24h", on_event=None, pace=True):
             decisions.append(d)
             emit("decision", d)
             continue
-        ss = post.get("screenshots", [None])[0] if post.get("screenshots") else None
         try:
-            a = agent_filter(cfg, post["text"], ss)
+            a = agent_filter(cfg, post["text"])
         except GeminiQuotaExhaustedError as e:
             analyzed = idx
             stats["quota_error"] = str(e)

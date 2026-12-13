@@ -90,13 +90,6 @@ class AnalysisFailureTests(unittest.TestCase):
         with self.assertRaises(GeminiQuotaExhaustedError):
             agent_filter(CFG, "post")
 
-    @patch("jobhunter.agents.filter.call_gemini")
-    @patch("jobhunter.agents.filter.call_gemini_vision", side_effect=GeminiQuotaExhaustedError("q", "m"))
-    def test_daily_quota_propagates_from_screenshot(self, _vision, mock_call):
-        with self.assertRaises(GeminiQuotaExhaustedError):
-            agent_filter(CFG, "post", "B64")
-        mock_call.assert_not_called()
-
 
 class PostTypeGateTests(unittest.TestCase):
     def _answer(self, post_type, **over):
