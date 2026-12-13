@@ -11,6 +11,7 @@ from jobhunter.agents.query_generator import (
     _sanitize,
     _top_stack,
     generate_queries,
+    is_job_seeker_query,
 )
 
 
@@ -77,6 +78,40 @@ class HelperTests(unittest.TestCase):
     def test_sanitize_drops_non_strings(self):
         clean = _sanitize(["ok", None, 42, "otra"])
         self.assertEqual(clean, ["ok", "otra"])
+
+
+class JobSeekerQueryTests(unittest.TestCase):
+    def test_detects_candidate_phrasing(self):
+        for q in ("busco backend Node.js remoto", "Estoy buscando trabajo backend",
+                  "open to work NestJS", "#OpenToWork backend", "disponible para proyectos java",
+                  "looking for a job backend", "looking for opportunities python"):
+            self.assertTrue(is_job_seeker_query(q), q)
+
+    def test_keeps_recruiter_phrasing(self):
+        for q in ("buscamos desarrollador NestJS", "looking for backend developer",
+                  "se busca backend java", "enviar CV backend developer", ""):
+            self.assertFalse(is_job_seeker_query(q), q)
+
+    def test_sanitize_drops_candidate_queries(self):
+        clean = _sanitize(["buscamos backend", "busco backend remoto", "open to work java"])
+        self.assertEqual(clean, ["buscamos backend"])
+
+    @patch("jobhunter.agents.query_generator.call_gemini")
+    def test_generated_queries_exclude_candidate_phrasing(self, mock_call):
+        mock_call.return_value = json.dumps([
+            "buscamos backend java spring", "vacante backend semi senior",
+            "aplica backend developer remoto", "contratando developer NestJS",
+            "postulate Full Stack remoto", "busco backend java remoto",
+        ])
+        queries, _ = generate_queries(CFG_BASE)
+        self.assertNotIn("busco backend java remoto", queries)
+
+    @patch("jobhunter.agents.query_generator.call_gemini")
+    def test_prompt_forbids_candidate_phrasing(self, mock_call):
+        mock_call.return_value = json.dumps(["a", "b", "c", "d", "e", "f"])
+        generate_queries(CFG_BASE)
+        prompt = mock_call.call_args.args[1]
+        self.assertIn("candidato buscando empleo", prompt)
 
 
 class GenerateQueriesAITests(unittest.TestCase):
