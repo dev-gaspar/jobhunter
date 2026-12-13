@@ -7,6 +7,7 @@ from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 
 from jobhunter.agents.filter import agent_filter
+from jobhunter.ai.gemini import GeminiQuotaExhaustedError
 from jobhunter.applying import apply_to_offer
 from jobhunter.banner import get_banner
 from jobhunter.config import is_configured, load_config
@@ -67,8 +68,13 @@ def cmd_apply(arg=None, test_email=None, dry_run=False):
         return
 
     console.print("  [bold dim]Analizando publicacion...[/bold dim]")
-    with console.status("  [dim]Analizando...[/dim]"):
-        a = agent_filter(cfg, text)
+    try:
+        with console.status("  [dim]Analizando...[/dim]"):
+            a = agent_filter(cfg, text)
+    except GeminiQuotaExhaustedError as e:
+        # Sin cuota tampoco se pueden generar el CV ni el email.
+        console.print("  [red]✗[/red] " + escape(str(e)))
+        return
 
     title = (a.get("job_title") or "").strip()
     company = (a.get("company") or "").strip()

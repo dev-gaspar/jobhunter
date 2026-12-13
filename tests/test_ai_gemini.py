@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 from jobhunter.ai.gemini import (
     GeminiAPIError,
     GeminiProvider,
+    GeminiQuotaExhaustedError,
     call_gemini,
     call_gemini_vision,
     clean_api_key,
@@ -155,6 +156,54 @@ class GeminiProviderTests(unittest.TestCase):
         self.assertEqual(parts[0]["text"], "lee")
         self.assertEqual(parts[1]["inline_data"]["mime_type"], "application/pdf")
         self.assertEqual(parts[1]["inline_data"]["data"], "BASE64DATA")
+
+
+def _mock_quota_error(quota_id, retry_delay=None):
+    """429 con la estructura real de details que devuelve Google."""
+    r = _mock_error(429, "You exceeded your current quota")
+    details = [{"violations": [{"quotaId": quota_id, "quotaValue": "500"}]}]
+    if retry_delay:
+        details.append({"retryDelay": retry_delay})
+    r.json.return_value["error"]["details"] = details
+    return r
+
+
+class DailyQuotaTests(unittest.TestCase):
+    DAILY = "GenerateRequestsPerDayPerProjectPerModel-FreeTier"
+    PER_MINUTE = "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"
+
+    def setUp(self):
+        self.cfg = {"gemini_api_key": "FAKEKEY", "gemini_model": "gemini-3.5-flash-lite"}
+
+    def _generate_error(self, response):
+        with patch("jobhunter.ai.gemini.time.sleep") as mock_sleep, \
+             patch("jobhunter.ai.gemini.requests.post", return_value=response) as mock_post:
+            with self.assertRaises(GeminiAPIError) as ctx:
+                GeminiProvider(self.cfg).generate("p")
+        return ctx.exception, mock_post, mock_sleep
+
+    def test_daily_quota_fails_at_once_without_waiting(self):
+        error, mock_post, mock_sleep = self._generate_error(_mock_quota_error(self.DAILY, "44883s"))
+        self.assertIsInstance(error, GeminiQuotaExhaustedError)
+        self.assertEqual(mock_post.call_count, 1)
+        mock_sleep.assert_not_called()
+
+    def test_daily_quota_message_is_ready_for_the_user(self):
+        error, _, _ = self._generate_error(_mock_quota_error(self.DAILY, "44883s"))
+        self.assertIn("cuota diaria", str(error))
+        self.assertIn("gemini-3.5-flash-lite", str(error))
+        self.assertIn("12 h 29 min", str(error))
+        self.assertEqual(error.message, "You exceeded your current quota")
+
+    def test_daily_quota_without_retry_delay(self):
+        error, _, _ = self._generate_error(_mock_quota_error(self.DAILY))
+        self.assertIsNone(error.retry_after)
+        self.assertNotIn("reintentar", str(error))
+
+    def test_per_minute_quota_is_still_retried(self):
+        error, mock_post, _ = self._generate_error(_mock_quota_error(self.PER_MINUTE, "20s"))
+        self.assertNotIsInstance(error, GeminiQuotaExhaustedError)
+        self.assertEqual(mock_post.call_count, 3)
 
 
 class CleanApiKeyTests(unittest.TestCase):

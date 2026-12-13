@@ -3,6 +3,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from jobhunter.ai.gemini import GeminiQuotaExhaustedError
 from jobhunter.service import search_offers
 
 CFG = {
@@ -248,6 +249,36 @@ class TestFilters(SearchBase):
         )
         self.assertEqual(len(res["offers"]), 1)
         self.assertEqual(res["stats"]["batch_dupes"], 1)
+
+
+class TestIncompleteAnalysis(SearchBase):
+    def _posts(self, n):
+        return [_post("oferta " + str(i) + " " + "a" * 100, ["hr" + str(i) + "@techco.com"], index=i)
+                for i in range(n)]
+
+    def test_daily_quota_stops_and_keeps_offers_found_so_far(self):
+        # Solo dos respuestas: si siguiera tras la cuota, el mock se quedaria sin valores.
+        res = self.run_search(
+            scrape_side_effect=[self._posts(5), []],
+            filter_side_effect=[_offer_answer(), GeminiQuotaExhaustedError("q", "modelo-x", 3600)],
+        )
+        self.assertIsNone(res["error"])
+        self.assertEqual(len(res["offers"]), 1)
+        self.assertEqual(res["stats"]["posts_not_analyzed"], 4)
+        self.assertIn("modelo-x", res["stats"]["quota_error"])
+        self.assertEqual(len(res["decisions"]), 1)
+        done = [p for n, p in self.events if n == "phase" and p["phase"] == "analyze" and p["status"] == "done"]
+        self.assertEqual(done[0]["total"], 1)
+
+    def test_failed_posts_are_counted_without_stopping(self):
+        failed = {"is_job": False, "analysis_failed": True, "relevance_reason": "503"}
+        res = self.run_search(
+            scrape_side_effect=[self._posts(2), []],
+            filter_side_effect=[failed, _offer_answer()],
+        )
+        self.assertEqual(len(res["offers"]), 1)
+        self.assertEqual(res["stats"]["posts_not_analyzed"], 1)
+        self.assertIsNone(res["stats"]["quota_error"])
 
 
 if __name__ == "__main__":

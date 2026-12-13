@@ -1,4 +1,5 @@
 """Adaptador de Google Gemini para la interfaz AIProvider."""
+import math
 import re
 import time
 
@@ -10,6 +11,9 @@ from jobhunter.constants import GEMINI_API_BASE
 # 429 (rate limit) y 5xx son transitorios: se reintentan. El resto de 4xx
 # (clave invalida, modelo inexistente, payload malo) fallaria igual otra vez.
 RATE_LIMIT_STATUS = 429
+# Excepcion: un 429 por limite diario tarda horas en renovarse, no se reintenta.
+_DAILY_QUOTA_MARKER = "PerDay"
+_RETRY_DELAY = re.compile(r"^(\d+(?:\.\d+)?)s$")  # "44883s"
 
 # Marcadores de "bracketed paste" que algunas terminales envuelven al pegar.
 _BRACKETED_PASTE = re.compile(r"\x1b\[20[01]~")
@@ -39,15 +43,66 @@ class GeminiAPIError(Exception):
         self.message = message
 
 
+class GeminiQuotaExhaustedError(GeminiAPIError):
+    """Cuota diaria agotada: reintentar no sirve hasta que Google la renueve.
+
+    str(error) es un mensaje en espanol listo para mostrar; el original de
+    Google queda en .message. retry_after son segundos, o None si no lo indica.
+    """
+
+    def __init__(self, message: str, model: str, retry_after=None):
+        super().__init__(RATE_LIMIT_STATUS, message)
+        self.model = model
+        self.retry_after = retry_after
+
+    def __str__(self):
+        text = "Se agoto la cuota diaria de Gemini para el modelo " + self.model + "."
+        if self.retry_after:
+            text += " Google indica reintentar en " + _format_wait(self.retry_after) + "."
+        return text
+
+
+def _format_wait(seconds: float) -> str:
+    """Espera legible, redondeada hacia arriba al minuto: "12 h 29 min"."""
+    hours, minutes = divmod(math.ceil(seconds / 60), 60)
+    parts = []
+    if hours:
+        parts.append(str(hours) + " h")
+    if minutes:
+        parts.append(str(minutes) + " min")
+    return " ".join(parts)
+
+
+def _error_body(response) -> dict:
+    """Objeto "error" del JSON de Google; {} si la respuesta no lo trae."""
+    try:
+        return response.json()["error"]
+    except Exception:
+        return {}
+
+
 def _raise_for_error(response) -> None:
     """Lanza GeminiAPIError si la respuesta no es 2xx."""
     if response.status_code < 400:
         return
-    try:
-        message = response.json()["error"]["message"]
-    except Exception:
-        message = response.reason or "error desconocido"
+    message = _error_body(response).get("message") or response.reason or "error desconocido"
     raise GeminiAPIError(response.status_code, message)
+
+
+def _raise_if_daily_quota(response, model: str) -> None:
+    """Lanza GeminiQuotaExhaustedError si el 429 es por el limite diario.
+
+    Google distingue los limites en details[].violations[].quotaId: los
+    "PerMinute" pasan solos en segundos y se reintentan; los "PerDay" no.
+    """
+    error = _error_body(response)
+    details = error.get("details") or []
+    quota_ids = [v.get("quotaId") or "" for d in details for v in d.get("violations") or []]
+    if not any(_DAILY_QUOTA_MARKER in quota_id for quota_id in quota_ids):
+        return
+    delays = [_RETRY_DELAY.match(d.get("retryDelay") or "") for d in details]
+    retry_after = next((float(m.group(1)) for m in delays if m), None)
+    raise GeminiQuotaExhaustedError(error.get("message") or "", model, retry_after)
 
 
 def _is_transient(status_code: int) -> bool:
@@ -87,6 +142,7 @@ class GeminiProvider:
             try:
                 r = self._post(payload, timeout=60)
                 if r.status_code == RATE_LIMIT_STATUS:
+                    _raise_if_daily_quota(r, self.model)
                     last_transient = r
                     time.sleep((attempt + 1) * 10)
                     continue

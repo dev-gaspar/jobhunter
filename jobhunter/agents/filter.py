@@ -2,7 +2,7 @@
 """Agente 1: filtra posts de LinkedIn y detecta ofertas reales relevantes al perfil."""
 import json
 
-from jobhunter.ai.gemini import call_gemini, call_gemini_vision
+from jobhunter.ai.gemini import GeminiQuotaExhaustedError, call_gemini, call_gemini_vision
 from jobhunter.offers import extract_emails, normalize_email
 
 # search_languages ("1"=es, "2"=en, "3"=es+en) tambien define en que idiomas
@@ -60,8 +60,17 @@ def enforce_language_gate(a, cfg):
     return a
 
 
+def _not_analyzed(reason):
+    """Resultado de un post que la IA no pudo analizar (no es un descarte)."""
+    return {"is_job": False, "analysis_failed": True, "relevance_reason": reason}
+
+
 def agent_filter(cfg, text, ss=None):
-    """Analiza un post de LinkedIn y devuelve dict con is_job / is_relevant / datos."""
+    """Analiza un post de LinkedIn y devuelve dict con is_job / is_relevant / datos.
+
+    Si la IA falla marca analysis_failed=True. La cuota diaria agotada se
+    propaga (GeminiQuotaExhaustedError): afecta a todos los posts siguientes.
+    """
     emails = extract_emails(text)
     if ss:
         try:
@@ -75,6 +84,8 @@ def agent_filter(cfg, text, ss=None):
                 emails.append(d["email"])
             if d.get("details"):
                 text += "\n" + d["details"]
+        except GeminiQuotaExhaustedError:
+            raise
         except Exception:
             pass
 
@@ -147,10 +158,12 @@ SOLO JSON valido."""
 
     try:
         a = json.loads(call_gemini(cfg, prompt))
+    except GeminiQuotaExhaustedError:
+        raise
     except Exception as e:
-        return {"is_job": False, "relevance_reason": str(e)}
+        return _not_analyzed(str(e))
     if not isinstance(a, dict):
-        return {"is_job": False, "relevance_reason": "respuesta del modelo sin formato valido"}
+        return _not_analyzed("respuesta del modelo sin formato valido")
     resolve_contact_email(a, emails)
     enforce_post_type_gate(a)
     return enforce_language_gate(a, cfg)

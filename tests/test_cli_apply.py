@@ -3,6 +3,7 @@ import io
 import unittest
 from unittest.mock import MagicMock, patch
 
+from jobhunter.ai.gemini import GeminiQuotaExhaustedError
 from jobhunter.cli.apply import cmd_apply, is_url, read_pasted_text
 
 POST = "x" * 30 + " Buscamos dev. Enviar CV a maria@simon.com con asunto Vacante. " + "y" * 30
@@ -152,6 +153,20 @@ class CmdApplyTests(unittest.TestCase):
         cmd_apply("muy corto")
         printed = " ".join(str(c.args[0]) if c.args else "" for c in mock_console.print.call_args_list)
         self.assertIn("demasiado corto", printed)
+
+
+class DailyQuotaTests(unittest.TestCase):
+    @patch("jobhunter.cli.apply.console")
+    @patch("jobhunter.cli.apply.apply_to_offer")
+    @patch("jobhunter.cli.apply.agent_filter", side_effect=GeminiQuotaExhaustedError("q", "modelo-x"))
+    @patch("jobhunter.cli.apply.load_kb", return_value={"applications": []})
+    @patch("jobhunter.cli.apply.load_config", return_value=_cfg())
+    @patch("jobhunter.cli.apply.is_configured", return_value=True)
+    def test_daily_quota_aborts_with_message(self, _ic, _lc, _lk, _filter, mock_apply, mock_console):
+        cmd_apply(POST)
+        mock_apply.assert_not_called()
+        printed = " ".join(str(c.args[0]) if c.args else "" for c in mock_console.print.call_args_list)
+        self.assertIn("cuota diaria", printed)
 
 
 if __name__ == "__main__":

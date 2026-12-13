@@ -143,6 +143,25 @@ def _print_queries_skipped(stats):
         )
 
 
+def _print_analysis_gaps(stats):
+    """Avisa si el resultado es parcial porque la IA no pudo analizar todos los posts."""
+    if stats.get("quota_error"):
+        console.print("  [red]![/red] " + escape(stats["quota_error"]) + " Analisis detenido.")
+    missing = stats.get("posts_not_analyzed")
+    if missing:
+        console.print("  [yellow]![/yellow] " + str(missing) + " de " + str(stats["posts_with_emails"])
+                      + " posts con email quedaron sin analizar: el resultado es parcial.")
+
+
+def _no_offers_message(stats):
+    """Explica por que no quedo ninguna oferta, sin afirmar de mas si el analisis fue parcial."""
+    if stats.get("posts_not_analyzed"):
+        return "Ninguna oferta disponible entre los posts analizados. Repite la busqueda mas tarde."
+    if stats.get("already_applied") or stats.get("already_contacted"):
+        return "Todas las ofertas ya fueron enviadas anteriormente."
+    return "No se encontraron ofertas con email de reclutador."
+
+
 def _print_filter_notes(stats):
     """Avisos de las ofertas que los filtros deterministas sacaron de la lista."""
     notes = [
@@ -249,13 +268,11 @@ def cmd_run(
         f"[dim]{stats['batch_dupes']} duplicadas  ·  {stats['offers_no_email']} sin email{blacklist_info}[/dim]"
     )
     _print_filter_notes(stats)
+    _print_analysis_gaps(stats)
     console.print()
 
     if not offers:
-        if (stats.get("already_applied") or stats.get("already_contacted")) and not stats.get("offers_final"):
-            console.print("  [yellow]![/yellow] Todas las ofertas ya fueron enviadas anteriormente.")
-        else:
-            console.print("  [yellow]![/yellow] No se encontraron ofertas con email de reclutador.")
+        console.print("  [yellow]![/yellow] " + _no_offers_message(stats))
         return
 
     _print_offers_table(offers)

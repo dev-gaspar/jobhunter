@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from jobhunter.agents.filter import agent_filter
+from jobhunter.ai.gemini import GeminiQuotaExhaustedError
 
 
 CFG = {
@@ -70,6 +71,31 @@ class AgentFilterTests(unittest.TestCase):
         self.assertIn("backend developer", prompt)
         self.assertIn("Remoto", prompt)
         self.assertIn("Espanol", prompt)
+
+
+class AnalysisFailureTests(unittest.TestCase):
+    @patch("jobhunter.agents.filter.call_gemini", side_effect=RuntimeError("503"))
+    def test_ai_failure_is_marked_as_not_analyzed(self, _call):
+        result = agent_filter(CFG, "post")
+        self.assertTrue(result["analysis_failed"])
+        self.assertFalse(result["is_job"])
+
+    @patch("jobhunter.agents.filter.call_gemini")
+    def test_real_discard_is_not_marked(self, mock_call):
+        mock_call.return_value = json.dumps({"is_job": False, "relevance_reason": "curso"})
+        self.assertNotIn("analysis_failed", agent_filter(CFG, "post"))
+
+    @patch("jobhunter.agents.filter.call_gemini", side_effect=GeminiQuotaExhaustedError("q", "m"))
+    def test_daily_quota_propagates_from_text_analysis(self, _call):
+        with self.assertRaises(GeminiQuotaExhaustedError):
+            agent_filter(CFG, "post")
+
+    @patch("jobhunter.agents.filter.call_gemini")
+    @patch("jobhunter.agents.filter.call_gemini_vision", side_effect=GeminiQuotaExhaustedError("q", "m"))
+    def test_daily_quota_propagates_from_screenshot(self, _vision, mock_call):
+        with self.assertRaises(GeminiQuotaExhaustedError):
+            agent_filter(CFG, "post", "B64")
+        mock_call.assert_not_called()
 
 
 class PostTypeGateTests(unittest.TestCase):

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from jobhunter.pipeline import cmd_run
+from jobhunter.pipeline import _no_offers_message, _print_analysis_gaps, cmd_run
 
 
 class CmdRunGuardsTests(unittest.TestCase):
@@ -27,6 +27,31 @@ class CmdRunGuardsTests(unittest.TestCase):
         cmd_run()
         printed = " ".join(str(c.args[0]) if c.args else "" for c in mock_console.print.call_args_list)
         self.assertIn("Sin sesion", printed)
+
+
+class AnalysisGapTests(unittest.TestCase):
+    def _printed(self, stats):
+        with patch("jobhunter.pipeline.console") as mock_console:
+            _print_analysis_gaps(stats)
+        return " ".join(str(c.args[0]) for c in mock_console.print.call_args_list)
+
+    def test_reports_quota_and_missing_posts(self):
+        printed = self._printed({"posts_with_emails": 38, "posts_not_analyzed": 30,
+                                 "quota_error": "Se agoto la cuota diaria"})
+        self.assertIn("Se agoto la cuota diaria", printed)
+        self.assertIn("30 de 38", printed)
+
+    def test_silent_when_analysis_is_complete(self):
+        self.assertEqual(self._printed({"posts_with_emails": 3, "posts_not_analyzed": 0,
+                                        "quota_error": None}), "")
+
+    def test_partial_analysis_never_claims_everything_was_sent(self):
+        message = _no_offers_message({"already_applied": 1, "posts_not_analyzed": 30})
+        self.assertNotIn("Todas", message)
+
+    def test_complete_analysis_keeps_previous_messages(self):
+        self.assertIn("ya fueron enviadas", _no_offers_message({"already_contacted": 1}))
+        self.assertIn("No se encontraron", _no_offers_message({}))
 
 
 if __name__ == "__main__":

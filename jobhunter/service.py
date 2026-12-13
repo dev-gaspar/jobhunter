@@ -26,7 +26,13 @@ from jobhunter.agents.cv import agent_cv
 from jobhunter.agents.email import agent_email
 from jobhunter.agents.filter import agent_filter
 from jobhunter.agents.query_generator import generate_queries, is_job_seeker_query
-from jobhunter.ai.gemini import GeminiAPIError, GeminiProvider, call_gemini_vision, clean_api_key
+from jobhunter.ai.gemini import (
+    GeminiAPIError,
+    GeminiProvider,
+    GeminiQuotaExhaustedError,
+    call_gemini_vision,
+    clean_api_key,
+)
 from jobhunter.browser import find_chrome, kill_playwright_zombies
 from jobhunter.config import save_config
 from jobhunter.constants import BASE_DIR, SESSION_DIR
@@ -121,6 +127,10 @@ def search_offers(cfg, kb, time_filter="24h", on_event=None, pace=True):
     Retorna {"offers": [job_dict], "stats": dict, "decisions": [dict],
     "error": None | {"kind", "message"}}. error.kind:
     not_configured | no_session | session_expired | no_posts | cancelled.
+
+    Si se agota la cuota diaria de Gemini, el analisis se detiene y devuelve lo
+    encontrado hasta ahi: stats["quota_error"] trae el mensaje (o None) y
+    stats["posts_not_analyzed"] cuantos posts quedaron sin analizar.
     """
     emit = on_event or _noop
 
@@ -204,6 +214,9 @@ def search_offers(cfg, kb, time_filter="24h", on_event=None, pace=True):
     # ── Fase 2: Analisis con IA ──
     offers = []
     decisions = []
+    stats["quota_error"] = None
+    stats["posts_not_analyzed"] = 0
+    analyzed = len(posts_with_emails)
     emit("phase", {"phase": "analyze", "status": "start", "detail": "Analizando ofertas",
                    "total": len(posts_with_emails)})
     for idx, post in enumerate(posts_with_emails):
@@ -222,7 +235,15 @@ def search_offers(cfg, kb, time_filter="24h", on_event=None, pace=True):
             emit("decision", d)
             continue
         ss = post.get("screenshots", [None])[0] if post.get("screenshots") else None
-        a = agent_filter(cfg, post["text"], ss)
+        try:
+            a = agent_filter(cfg, post["text"], ss)
+        except GeminiQuotaExhaustedError as e:
+            analyzed = idx
+            stats["quota_error"] = str(e)
+            stats["posts_not_analyzed"] += len(posts_with_emails) - idx
+            break
+        if a.get("analysis_failed"):
+            stats["posts_not_analyzed"] += 1
         d = {
             "post_url": post.get("post_url"),
             "post_preview": post.get("text", "")[:200],
@@ -249,7 +270,7 @@ def search_offers(cfg, kb, time_filter="24h", on_event=None, pace=True):
         if pace:
             time.sleep(1.5)
     emit("phase", {"phase": "analyze", "status": "done",
-                   "detail": str(len(offers)) + " ofertas", "total": len(posts_with_emails)})
+                   "detail": str(len(offers)) + " ofertas", "total": analyzed})
 
     # ── Limpieza y filtros ──
     emit("phase", {"phase": "dedupe", "status": "start", "detail": "Filtrando duplicados",
@@ -390,6 +411,8 @@ def prepare_application(cfg, job, test_email=None, on_event=None, pace=True):
                     template=cfg.get("cv_template", "modern"),
                 )
                 break
+            except GeminiQuotaExhaustedError:
+                raise
             except Exception:
                 if retry == 2:
                     raise
@@ -404,6 +427,8 @@ def prepare_application(cfg, job, test_email=None, on_event=None, pace=True):
             try:
                 edata = agent_email(cfg, job, cv_data=cv_data)
                 break
+            except GeminiQuotaExhaustedError:
+                raise
             except Exception:
                 if retry == 2:
                     raise
