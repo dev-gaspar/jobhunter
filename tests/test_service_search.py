@@ -189,6 +189,56 @@ class TestFilters(SearchBase):
         self.assertEqual(len(res["offers"]), 0)
         self.assertEqual(res["stats"]["already_applied"], 1)
 
+    def test_recipient_cooldown_excludes(self):
+        from datetime import datetime
+        p1 = _post("oferta " + "a" * 100, ["hr@techco.com"])
+        apps = [{"date": datetime.now().isoformat(), "company": "OtraCo",
+                 "job_title": "Frontend", "sent_to": "HR@techco.com"}]
+        res = self.run_search(
+            kb=_kb(applications=apps),
+            scrape_side_effect=[[p1], []],
+            filter_side_effect=[_offer_answer()],
+        )
+        self.assertEqual(len(res["offers"]), 0)
+        self.assertEqual(res["stats"]["already_contacted"], 1)
+        self.assertEqual(res["stats"]["already_applied"], 0)
+
+    def test_batch_dedupe_by_recipient_with_different_titles(self):
+        p1 = _post("oferta uno " + "a" * 100, ["hr@techco.com"])
+        p2 = _post("oferta dos " + "b" * 100, ["hr@techco.com"], index=1)
+        res = self.run_search(
+            scrape_side_effect=[[p1, p2], []],
+            filter_side_effect=[
+                _offer_answer(),
+                _offer_answer(job_title="Backend / Full Stack", company="No especificada"),
+            ],
+        )
+        self.assertEqual(len(res["offers"]), 1)
+        self.assertEqual(res["stats"]["batch_dupes"], 1)
+
+    def test_job_seeker_contact_discarded(self):
+        p1 = _post("busco empleo " + "a" * 100, ["eli.kun.95@gmail.com"])
+        p1["author_name"] = "Eli Taboada Rojas"
+        res = self.run_search(
+            scrape_side_effect=[[p1], []],
+            filter_side_effect=[_offer_answer(company=None, contact_email="eli.kun.95@gmail.com")],
+        )
+        self.assertEqual(len(res["offers"]), 0)
+        self.assertEqual(res["stats"]["job_seekers"], 1)
+
+    def test_job_seeker_queries_are_not_scraped(self):
+        cfg = dict(CFG, search_queries=["busco backend Node.js remoto", "buscamos backend"])
+        p1 = _post("oferta " + "a" * 100, ["hr@techco.com"])
+        cm, _page = _fake_playwright()
+        with patch("jobhunter.service.sync_playwright", return_value=cm), \
+             patch("jobhunter.service.scrape_posts", side_effect=[[p1]]) as mock_scrape, \
+             patch("jobhunter.service.agent_filter", side_effect=[_offer_answer()]):
+            res = search_offers(cfg, _kb(), on_event=self.on_event, pace=False)
+        self.assertEqual(mock_scrape.call_count, 1)
+        self.assertIn("buscamos backend", mock_scrape.call_args.args)
+        self.assertEqual(res["stats"]["queries_skipped"], ["busco backend Node.js remoto"])
+        self.assertEqual(res["offers"][0]["query"], "buscamos backend")
+
     def test_batch_dedupe(self):
         p1 = _post("oferta uno " + "a" * 100, ["hr@techco.com"])
         p2 = _post("oferta dos " + "b" * 100, ["hr@techco.com"])

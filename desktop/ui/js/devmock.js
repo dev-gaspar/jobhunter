@@ -133,7 +133,7 @@
           await wait(500);
           emit('phase', { phase: 'dedupe', status: 'done', detail: '4 ofertas finales', total: null });
           busy = null;
-          emit('search_done', { offers: OFFERS, stats: { posts_scraped: 48, posts_with_emails: 11, posts_no_emails: 37, filter_accepted: 4, offers_no_email: 0, batch_dupes: 1, blacklisted: 0, already_applied: 1, offers_final: 4 } });
+          emit('search_done', { offers: OFFERS, stats: { posts_scraped: 48, posts_with_emails: 11, posts_no_emails: 37, filter_accepted: 4, offers_no_email: 0, batch_dupes: 1, blacklisted: 0, already_applied: 1, already_contacted: 1, job_seekers: 1, queries_skipped: [], offers_final: 4 } });
         })();
         return ok();
       },

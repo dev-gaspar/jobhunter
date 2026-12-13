@@ -9,6 +9,7 @@ import json
 import os
 import time
 
+from rich.markup import escape
 from rich.panel import Panel
 from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 from rich.prompt import Prompt
@@ -18,6 +19,7 @@ import shutil
 from jobhunter.applying import apply_to_offer
 from jobhunter.banner import get_banner
 from jobhunter.config import is_configured, load_config
+from jobhunter.constants import OFFER_COOLDOWN_DAYS, RECIPIENT_COOLDOWN_DAYS
 from jobhunter.service import record_run, search_offers, write_run_log
 from jobhunter.storage import load_kb
 from jobhunter.ui import console
@@ -132,6 +134,29 @@ def _print_offers_table(offers):
     console.print(table)
 
 
+def _print_queries_skipped(stats):
+    skipped = stats.get("queries_skipped") or []
+    if skipped:
+        console.print(
+            "  [yellow]![/yellow] " + str(len(skipped)) + " queries omitidas por parecer de candidato: "
+            + "[dim]" + escape(", ".join(skipped)) + "[/dim]"
+        )
+
+
+def _print_filter_notes(stats):
+    """Avisos de las ofertas que los filtros deterministas sacaron de la lista."""
+    notes = [
+        ("job_seekers", "descartadas (parecen de personas buscando empleo)"),
+        ("already_applied", "omitidas (ya aplicaste a esa empresa y puesto en los ultimos "
+         + str(OFFER_COOLDOWN_DAYS) + " dias)"),
+        ("already_contacted", "omitidas (ya les escribiste en los ultimos "
+         + str(RECIPIENT_COOLDOWN_DAYS) + " dias)"),
+    ]
+    for key, text in notes:
+        if stats.get(key):
+            console.print("  [yellow]![/yellow] " + str(stats[key]) + " " + text)
+
+
 def _export_offers(offers, export_fmt, export_path):
     os.makedirs(os.path.dirname(os.path.abspath(export_path)) or ".", exist_ok=True)
     export_fields = ["job_title", "company", "contact_email", "work_mode", "location",
@@ -189,6 +214,7 @@ def cmd_run(
 
     stats = result["stats"]
     decisions = result["decisions"]
+    _print_queries_skipped(stats)
 
     if result["error"]:
         kind = result["error"]["kind"]
@@ -222,12 +248,11 @@ def cmd_run(
         f"[green]{len(offers)}[/green] con email  ·  "
         f"[dim]{stats['batch_dupes']} duplicadas  ·  {stats['offers_no_email']} sin email{blacklist_info}[/dim]"
     )
-    if stats.get("already_applied"):
-        console.print(f"  [yellow]![/yellow] {stats['already_applied']} omitidas (ya enviadas en los ultimos 30 dias)")
+    _print_filter_notes(stats)
     console.print()
 
     if not offers:
-        if stats.get("already_applied") and not stats.get("offers_final"):
+        if (stats.get("already_applied") or stats.get("already_contacted")) and not stats.get("offers_final"):
             console.print("  [yellow]![/yellow] Todas las ofertas ya fueron enviadas anteriormente.")
         else:
             console.print("  [yellow]![/yellow] No se encontraron ofertas con email de reclutador.")
