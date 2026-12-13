@@ -40,13 +40,13 @@ Unit tests: `python -m unittest discover -s tests -p "test_*.py"`. Manual E2E: `
 3. **Email Writer Agent** — creates short, human-sounding application emails (~100 words) with concrete achievements. Receives CV data for coherence.
 4. **Optimizer Agent** — analyzes profile + history to suggest better search queries
 
-All agents call Gemini via direct HTTP POST (`call_gemini()` / `call_gemini_vision()`), not SDK. Retry logic with exponential backoff handles 429/5xx errors; other 4xx raise `GeminiAPIError` without retrying. The API key goes in the `x-goog-api-key` header, never in the URL (new AI Studio "auth keys" start with `AQ.`). Models live only in `constants.py` (`DEFAULT_GEMINI_MODEL`, `GEMINI_MODELS`); always read the active one with `config.get_gemini_model(cfg)`, which falls back to the default for retired models.
+All agents call Gemini via direct HTTP POST (`call_gemini()` / `call_gemini_vision()`), not SDK. Retry logic with exponential backoff handles 429/5xx errors; other 4xx raise `GeminiAPIError` without retrying. A 429 for the daily quota (`quotaId` with `PerDay`) raises `GeminiQuotaExhaustedError` at once: never swallow it in per-post/per-offer loops, `search_offers` stops on it and returns partial results (`stats["quota_error"]`, `stats["posts_not_analyzed"]`). The API key goes in the `x-goog-api-key` header, never in the URL (new AI Studio "auth keys" start with `AQ.`). Models live only in `constants.py` (`DEFAULT_GEMINI_MODEL`, `GEMINI_MODELS`); always read the active one with `config.get_gemini_model(cfg)`, which falls back to the default for retired models.
 
 ### Pipeline (6 Phases)
 
 1. **Scrape** — `scrape_posts()`: LinkedIn search, scroll, expand text, extract emails
-2. **Analyze** — `agent_filter()`: Gemini filters for real, relevant offers
-3. **Deduplicate** — normalized title comparison + 30-day cooldown per job+company
+2. **Analyze** — `agent_filter()`: Gemini filters for real, relevant offers, one call per post using only that post's text (screenshots taken after all queries used to attach another post's content)
+3. **Deduplicate** — `service._filter_offers`: drops job-seeker contacts (`offers.looks_like_job_seeker_contact`; the filter agent also rejects `post_type: "job_seeker"`), dedupes the batch by recipient and by normalized title+company, then applies blacklist, a 30-day cooldown per job+company and a 60-day cooldown per recipient email (`OFFER_COOLDOWN_DAYS` / `RECIPIENT_COOLDOWN_DAYS` in `constants.py`). Saved queries phrased like a job seeker ("busco ...") are skipped (`query_generator.is_job_seeker_query`).
 4. **Select** — interactive user picks or `--auto`
 5. **Generate** — `agent_cv()` + `agent_email()` per selected offer
 6. **Send** — SMTP with retries, logs to knowledge.json

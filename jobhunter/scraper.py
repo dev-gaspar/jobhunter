@@ -128,7 +128,7 @@ def scrape_posts(page, query, max_scroll=4, time_filter="24h"):
     posts = page.evaluate(r"""() => {
         const boxes = document.querySelectorAll('span[data-testid="expandable-text-box"]');
         const posts = []; const seen = new Set();
-        boxes.forEach((box, idx) => {
+        boxes.forEach((box) => {
             const text = box.innerText || '';
             if (text.length < 50) return;
             const key = text.substring(0, 100);
@@ -152,7 +152,7 @@ def scrape_posts(page, query, max_scroll=4, time_filter="24h"):
                 }
             }
             const mapKey = (box.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-            posts.push({text: text.substring(0, 4000), emails_found: emails, index: idx,
+            posts.push({text: text.substring(0, 4000), emails_found: emails,
                         key: mapKey, author_url, author_name});
         });
         return posts;

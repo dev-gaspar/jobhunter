@@ -156,10 +156,10 @@ Durante `jobhunter setup` puedes elegir el modelo de IA:
 
 | Modelo | Descripcion |
 |--------|-------------|
-| `gemini-3.8-flash` | Rapido y eficiente (por defecto) |
-| `gemini-3.5-flash-lite` | Mas ligero, menor consumo de API |
-| `gemini-3.6-flash` | Flash de la generacion anterior |
-| `gemini-3.1-flash-lite` | Flash-Lite de la generacion anterior |
+| `gemini-3.1-flash-lite` | Ligero, con cuota gratuita amplia: 500 peticiones al dia (por defecto) |
+| `gemini-3.5-flash-lite` | Flash-Lite mas reciente, tambien con 500 peticiones gratis al dia |
+| `gemini-3.8-flash` | Mas capaz, pero solo 20 peticiones gratis al dia: recomendado con facturacion |
+| `gemini-3.6-flash` | Flash de la generacion anterior, tambien con 20 peticiones gratis al dia |
 | `gemini-4-carbon` | Ultima generacion, mayor calidad |
 | `gemini-3.1-pro-preview` | Alta calidad (preview), mas lento |
 

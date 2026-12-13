@@ -10,7 +10,6 @@ y nunca imprime ni pregunta nada. Eventos emitidos por search_offers:
   ("progress", {"phase": str, "current": int, "total": int, "msg": str})
   ("decision", {...decision del agent_filter, ver pipeline...})
 """
-import base64
 import json
 import os
 import random
@@ -25,14 +24,27 @@ from playwright.sync_api import sync_playwright
 from jobhunter.agents.cv import agent_cv
 from jobhunter.agents.email import agent_email
 from jobhunter.agents.filter import agent_filter
-from jobhunter.agents.query_generator import generate_queries
-from jobhunter.ai.gemini import GeminiAPIError, GeminiProvider, call_gemini_vision, clean_api_key
+from jobhunter.agents.query_generator import generate_queries, is_job_seeker_query
+from jobhunter.ai.gemini import (
+    GeminiAPIError,
+    GeminiProvider,
+    GeminiQuotaExhaustedError,
+    call_gemini_vision,
+    clean_api_key,
+)
 from jobhunter.browser import find_chrome, kill_playwright_zombies
 from jobhunter.config import save_config
 from jobhunter.constants import BASE_DIR, SESSION_DIR
 from jobhunter.cv.builder import generate_cv_pdf, get_cv_filename
 from jobhunter.mailer import domain_accepts_mail, send_email
-from jobhunter.offers import deduplicate_offers_by_title_company, was_already_applied
+from jobhunter.offers import (
+    deduplicate_offers_by_recipient,
+    deduplicate_offers_by_title_company,
+    looks_like_job_seeker_contact,
+    normalize_email,
+    was_already_applied,
+    was_recipient_contacted,
+)
 from jobhunter.scraper import do_linkedin_login, scrape_posts
 from jobhunter.storage import save_kb
 
@@ -45,6 +57,58 @@ def cfg_ready(cfg):
     """Equivalente a config.is_configured pero sobre un cfg ya cargado."""
     keys = ("gemini_api_key", "smtp_email", "smtp_password", "profile")
     return all(cfg.get(k) for k in keys)
+
+
+DEFAULT_QUERIES = ["enviar CV backend developer"]
+
+
+def _searchable_queries(cfg):
+    """Queries configuradas sin las de candidato. Retorna (queries, omitidas).
+
+    Filtra en tiempo de busqueda para no depender de que el usuario regenere
+    su config.json. Si todas se omiten, usa las queries por defecto.
+    """
+    configured = cfg.get("search_queries") or DEFAULT_QUERIES
+    skipped = [q for q in configured if is_job_seeker_query(q)]
+    queries = [q for q in configured if not is_job_seeker_query(q)]
+    return (queries or DEFAULT_QUERIES), skipped
+
+
+def _drop(offers, predicate):
+    """Separa las ofertas que cumplen predicate. Retorna (restantes, n_descartadas)."""
+    kept = [o for o in offers if not predicate(o)]
+    return kept, len(offers) - len(kept)
+
+
+def _filter_offers(offers, kb, stats):
+    """Filtros deterministas tras el analisis IA, en orden. Actualiza stats.
+
+    1. sin email  2. contacto de candidato  3. duplicados del lote (destinatario
+    y empresa+puesto)  4. blacklist  5. ya aplicadas (empresa+puesto)
+    6. destinatario ya contactado.
+    """
+    applications = kb.get("applications", [])
+    rejected = {r.lower() for r in kb.get("rejected_companies", [])}
+    for o in offers:
+        o["contact_email"] = normalize_email(o.get("contact_email")) or None
+
+    stats["filter_accepted"] = len(offers)
+    offers, stats["offers_no_email"] = _drop(offers, lambda o: not o["contact_email"])
+    offers, stats["job_seekers"] = _drop(offers, looks_like_job_seeker_contact)
+
+    before_dedupe = len(offers)
+    offers = deduplicate_offers_by_title_company(deduplicate_offers_by_recipient(offers))
+    stats["batch_dupes"] = before_dedupe - len(offers)
+
+    offers, stats["blacklisted"] = _drop(
+        offers, lambda o: (o.get("company") or "").lower() in rejected)
+    offers, stats["already_applied"] = _drop(
+        offers, lambda o: was_already_applied(applications, o.get("company", ""),
+                                              o.get("job_title", "")))
+    offers, stats["already_contacted"] = _drop(
+        offers, lambda o: was_recipient_contacted(applications, o["contact_email"]))
+    stats["offers_final"] = len(offers)
+    return offers
 
 
 def _error(kind, message, stats=None, decisions=None):
@@ -62,6 +126,10 @@ def search_offers(cfg, kb, time_filter="24h", on_event=None, pace=True):
     Retorna {"offers": [job_dict], "stats": dict, "decisions": [dict],
     "error": None | {"kind", "message"}}. error.kind:
     not_configured | no_session | session_expired | no_posts | cancelled.
+
+    Si se agota la cuota diaria de Gemini, el analisis se detiene y devuelve lo
+    encontrado hasta ahi: stats["quota_error"] trae el mensaje (o None) y
+    stats["posts_not_analyzed"] cuantos posts quedaron sin analizar.
     """
     emit = on_event or _noop
 
@@ -71,7 +139,7 @@ def search_offers(cfg, kb, time_filter="24h", on_event=None, pace=True):
         return _error("no_session", "Sin sesion LinkedIn. Inicia sesion primero.")
 
     kill_playwright_zombies()
-    queries = cfg.get("search_queries", ["enviar CV backend developer"])
+    queries, queries_skipped = _searchable_queries(cfg)
 
     # ── Fase 1: Scrape ──
     all_posts = []
@@ -109,17 +177,6 @@ def search_offers(cfg, kb, time_filter="24h", on_event=None, pace=True):
                 if pace:
                     time.sleep(random.uniform(2, 5))
 
-            # Screenshots (opcional, rapido)
-            text_boxes = page.query_selector_all('span[data-testid="expandable-text-box"]')
-            for post in all_posts:
-                post["screenshots"] = []
-                try:
-                    if post["index"] < len(text_boxes):
-                        ss = text_boxes[post["index"]].screenshot()
-                        post["screenshots"].append(base64.b64encode(ss).decode())
-                except Exception:
-                    pass
-
             browser.close()
     except KeyboardInterrupt:
         return _error("cancelled", "Cancelado por el usuario.")
@@ -132,6 +189,7 @@ def search_offers(cfg, kb, time_filter="24h", on_event=None, pace=True):
         "posts_with_emails": len(posts_with_emails),
         "posts_no_emails": len(all_posts) - len(posts_with_emails),
         "scrape_error": scrape_error,
+        "queries_skipped": queries_skipped,
     }
     emit("phase", {"phase": "scrape", "status": "done",
                    "detail": str(len(all_posts)) + " posts, " + str(len(posts_with_emails)) + " con email",
@@ -144,6 +202,9 @@ def search_offers(cfg, kb, time_filter="24h", on_event=None, pace=True):
     # ── Fase 2: Analisis con IA ──
     offers = []
     decisions = []
+    stats["quota_error"] = None
+    stats["posts_not_analyzed"] = 0
+    analyzed = len(posts_with_emails)
     emit("phase", {"phase": "analyze", "status": "start", "detail": "Analizando ofertas",
                    "total": len(posts_with_emails)})
     for idx, post in enumerate(posts_with_emails):
@@ -161,8 +222,15 @@ def search_offers(cfg, kb, time_filter="24h", on_event=None, pace=True):
             decisions.append(d)
             emit("decision", d)
             continue
-        ss = post.get("screenshots", [None])[0] if post.get("screenshots") else None
-        a = agent_filter(cfg, post["text"], ss)
+        try:
+            a = agent_filter(cfg, post["text"])
+        except GeminiQuotaExhaustedError as e:
+            analyzed = idx
+            stats["quota_error"] = str(e)
+            stats["posts_not_analyzed"] += len(posts_with_emails) - idx
+            break
+        if a.get("analysis_failed"):
+            stats["posts_not_analyzed"] += 1
         d = {
             "post_url": post.get("post_url"),
             "post_preview": post.get("text", "")[:200],
@@ -189,42 +257,16 @@ def search_offers(cfg, kb, time_filter="24h", on_event=None, pace=True):
         if pace:
             time.sleep(1.5)
     emit("phase", {"phase": "analyze", "status": "done",
-                   "detail": str(len(offers)) + " ofertas", "total": len(posts_with_emails)})
+                   "detail": str(len(offers)) + " ofertas", "total": analyzed})
 
     # ── Limpieza y filtros ──
     emit("phase", {"phase": "dedupe", "status": "start", "detail": "Filtrando duplicados",
                    "total": None})
-    for o in offers:
-        email = o.get("contact_email", "")
-        if not email or str(email).lower() in ("null", "none", "n/a", "no encontrado"):
-            o["contact_email"] = None
-
-    offers_with_email = [o for o in offers if o.get("contact_email")]
-    stats["filter_accepted"] = len(offers)
-    stats["offers_no_email"] = len(offers) - len(offers_with_email)
-
-    deduped = deduplicate_offers_by_title_company(offers_with_email)
-    stats["batch_dupes"] = len(offers_with_email) - len(deduped)
-    offers_with_email = deduped
-
-    rejected = [r.lower() for r in kb.get("rejected_companies", [])]
-    before_bl = len(offers_with_email)
-    offers_with_email = [o for o in offers_with_email
-                         if (o.get("company") or "").lower() not in rejected]
-    stats["blacklisted"] = before_bl - len(offers_with_email)
-
-    before_cd = len(offers_with_email)
-    offers_with_email = [
-        o for o in offers_with_email
-        if not was_already_applied(kb.get("applications", []), o.get("company", ""),
-                                   o.get("job_title", ""))
-    ]
-    stats["already_applied"] = before_cd - len(offers_with_email)
-    stats["offers_final"] = len(offers_with_email)
+    final_offers = _filter_offers(offers, kb, stats)
     emit("phase", {"phase": "dedupe", "status": "done",
-                   "detail": str(len(offers_with_email)) + " ofertas finales", "total": None})
+                   "detail": str(len(final_offers)) + " ofertas finales", "total": None})
 
-    return {"offers": offers_with_email, "stats": stats, "decisions": decisions, "error": None}
+    return {"offers": final_offers, "stats": stats, "decisions": decisions, "error": None}
 
 
 CV_EXTRACT_PROMPT = """Lee este CV/resume y extrae TODA la informacion en JSON.
@@ -356,6 +398,8 @@ def prepare_application(cfg, job, test_email=None, on_event=None, pace=True):
                     template=cfg.get("cv_template", "modern"),
                 )
                 break
+            except GeminiQuotaExhaustedError:
+                raise
             except Exception:
                 if retry == 2:
                     raise
@@ -370,6 +414,8 @@ def prepare_application(cfg, job, test_email=None, on_event=None, pace=True):
             try:
                 edata = agent_email(cfg, job, cv_data=cv_data)
                 break
+            except GeminiQuotaExhaustedError:
+                raise
             except Exception:
                 if retry == 2:
                     raise

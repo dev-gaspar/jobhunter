@@ -2,6 +2,7 @@
 """Agente 4: analiza historial y genera queries de busqueda optimizadas."""
 import json
 
+from jobhunter.agents.query_generator import is_job_seeker_query
 from jobhunter.ai.gemini import call_gemini
 
 
@@ -122,11 +123,16 @@ INSTRUCCIONES:
 3. NO repitas las mismas queries con minimas variaciones
 4. Apunta a 15-25 queries totales (suficientes para cubrir variaciones, no tantas que sea lento)
 5. Cada query debe ser de 3-6 palabras (asi funciona mejor en LinkedIn search)
+6. NUNCA uses frases que escribiria un candidato buscando empleo ("busco trabajo", "busco X", "open to work", "disponible para"): traen publicaciones de otras personas que buscan empleo, no de reclutadores
 
 JSON (sin markdown, sin bloques de codigo):
 {{"analysis": "analisis breve de por que las queries actuales pueden ser suboptimas", "queries": ["query1", "query2", ...], "changes_summary": "resumen de 2-3 lineas de que cambio y por que"}}"""
 
     try:
-        return json.loads(call_gemini(cfg, prompt))
+        result = json.loads(call_gemini(cfg, prompt))
     except Exception:
         return {"analysis": "", "queries": [], "changes_summary": ""}
+    queries = result.get("queries") if isinstance(result, dict) else None
+    if isinstance(queries, list):
+        result["queries"] = [q for q in queries if not (isinstance(q, str) and is_job_seeker_query(q))]
+    return result

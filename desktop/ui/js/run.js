@@ -163,17 +163,28 @@ window.RunView = (function () {
   }
 
   // ── resultados ──
+  // Aviso si la IA no pudo analizar todos los posts; '' si el resultado es completo.
+  function analysisGapText(st) {
+    if (!st.posts_not_analyzed) return '';
+    return (st.quota_error ? st.quota_error + ' ' : '') +
+      st.posts_not_analyzed + ' de ' + (st.posts_with_emails || 0) + ' posts quedaron sin analizar: el resultado es parcial.';
+  }
   function onSearchDone(p) {
     searching = false;
     const go = qs('#go'); if (go) go.disabled = false;
     offers = p.offers || [];
     const st = p.stats || {};
     const zone = qs('#offers-zone');
+    const gap = analysisGapText(st);
+    if (gap) toast(gap, 'warn', 10000);
     if (!offers.length) {
       zone.innerHTML =
         '<div class="empty-state fade-up" style="margin-top:1.1rem"><div class="ic">📭</div>' +
-        '<p>Se analizaron ' + (st.posts_with_emails || 0) + ' posts pero ninguna oferta relevante quedo disponible.' +
+        '<p>Se analizaron ' + ((st.posts_with_emails || 0) - (st.posts_not_analyzed || 0)) + ' posts pero ninguna oferta relevante quedo disponible.' +
         ((st.already_applied || 0) > 0 ? '<br>' + st.already_applied + ' ya las habias aplicado en los ultimos 30 dias.' : '') +
+        ((st.already_contacted || 0) > 0 ? '<br>' + st.already_contacted + ' eran de contactos a los que ya escribiste en los ultimos 60 dias.' : '') +
+        ((st.job_seekers || 0) > 0 ? '<br>' + st.job_seekers + ' parecian de personas buscando empleo.' : '') +
+        (gap ? '<br>' + esc(gap) : '') +
         '</p></div>';
       return;
     }
@@ -195,7 +206,9 @@ window.RunView = (function () {
       '<div class="offers-head fade-up">' +
         '<div><span class="section-label">Ofertas encontradas</span>' +
         '<div class="offers-stats">' + (st.posts_scraped || 0) + ' posts · ' + (st.posts_with_emails || 0) + ' con email · ' +
-          (st.batch_dupes || 0) + ' duplicadas · ' + (st.already_applied || 0) + ' ya aplicadas</div></div>' +
+          (st.batch_dupes || 0) + ' duplicadas · ' + (st.already_applied || 0) + ' ya aplicadas · ' +
+          (st.already_contacted || 0) + ' ya contactados · ' + (st.job_seekers || 0) + ' candidatos descartados' +
+          (gap ? '<br>' + esc(gap) : '') + '</div></div>' +
         '<div class="row">' +
           '<button class="btn btn-ghost btn-sm" id="sel-all">Todas</button>' +
           '<button class="btn btn-ghost btn-sm" id="sel-none">Ninguna</button>' +

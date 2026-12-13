@@ -8,8 +8,25 @@ tecnico real, seniority estimada y nivel de ingles del usuario para que el
 modelo produzca queries mas cercanas al lenguaje real de reclutadores LATAM.
 """
 import json
+import re
 
 from jobhunter.ai.gemini import call_gemini
+
+# Frases que escribe un candidato buscando empleo: en LinkedIn traen posts de
+# otras personas que buscan trabajo, no de reclutadores. "looking for <puesto>"
+# no entra: es lenguaje de reclutador.
+_JOB_SEEKER_QUERY = re.compile(
+    r"^\s*(busco|estoy buscando)\b"
+    r"|\bopen\s*to\s*work\b"
+    r"|\bdisponible\s+para\b"
+    r"|\blooking\s+for\s+(a\s+)?(job|work|opportunit)",
+    re.IGNORECASE,
+)
+
+
+def is_job_seeker_query(query):
+    """True si la query esta redactada como la escribiria alguien que busca empleo."""
+    return bool(_JOB_SEEKER_QUERY.search(query or ""))
 
 
 def _estimate_seniority(profile):
@@ -54,7 +71,7 @@ def _top_stack(profile, n=6):
 
 
 def _sanitize(queries):
-    """Strip + dedupe case-insensitive + descarta no-strings y vacios."""
+    """Strip + dedupe case-insensitive + descarta no-strings, vacios y queries de candidato."""
     seen = set()
     clean = []
     for q in queries:
@@ -62,7 +79,7 @@ def _sanitize(queries):
             continue
         q = q.strip()
         k = q.lower()
-        if not q or k in seen:
+        if not q or k in seen or is_job_seeker_query(q):
             continue
         seen.add(k)
         clean.append(q)
@@ -169,8 +186,9 @@ REGLAS:
 5. AL MENOS LA MITAD de las queries deben incluir el stack tecnico concreto del candidato (ej nombres de frameworks/lenguajes), no solo el titulo generico.
 6. Incluye variantes por seniority: si es "junior" usa junior/trainee; si es "semi senior" usa semi senior/SSR; si es "senior" usa senior/sr. NO mezcles seniorities lejanas.
 7. NO repitas queries con solo reordenar palabras.
-8. NO generes la mayoria de queries con el patron "enviar CV X" / "busco X" / "hiring X". Varia las expresiones: aplica, postulate, buscamos, contratando, vacante, incorporar, se busca, oportunidad, se necesita, estamos contratando, unete al equipo, etc.
+8. NO generes la mayoria de queries con el patron "enviar CV X" / "hiring X". Varia las expresiones: aplica, postulate, buscamos, contratando, vacante, incorporar, se busca, oportunidad, se necesita, estamos contratando, unete al equipo, etc.
 9. Si la modalidad no es "Cualquiera", incluirla en algunas queries (no en todas).
+10. NUNCA uses frases que escribiria un candidato buscando empleo ("busco trabajo", "busco X", "open to work", "disponible para"): traen publicaciones de otras personas que buscan empleo, no de reclutadores.
 
 JSON array: ["query1", "query2", ...]
 Responde SOLO el JSON array, sin texto adicional ni bloques de codigo."""

@@ -26,8 +26,8 @@
     smtp_email: forceOnboarding ? '' : 'jose@gmail.com',
     smtp_set: !forceOnboarding,
     gemini_key_masked: forceOnboarding ? '' : 'AIza***',
-    model: 'gemini-3.8-flash',
-    models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-4-carbon', 'gemini-3.1-pro-preview'],
+    model: 'gemini-3.1-flash-lite',
+    models: ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-4-carbon', 'gemini-3.1-pro-preview'],
     cv_template: 'modern',
     templates: [
       { key: 'modern', name: 'Modern', description: 'Limpio con acentos de color' },
@@ -133,7 +133,7 @@
           await wait(500);
           emit('phase', { phase: 'dedupe', status: 'done', detail: '4 ofertas finales', total: null });
           busy = null;
-          emit('search_done', { offers: OFFERS, stats: { posts_scraped: 48, posts_with_emails: 11, posts_no_emails: 37, filter_accepted: 4, offers_no_email: 0, batch_dupes: 1, blacklisted: 0, already_applied: 1, offers_final: 4 } });
+          emit('search_done', { offers: OFFERS, stats: { posts_scraped: 48, posts_with_emails: 11, posts_no_emails: 37, filter_accepted: 4, offers_no_email: 0, batch_dupes: 1, blacklisted: 0, already_applied: 1, already_contacted: 1, job_seekers: 1, queries_skipped: [], offers_final: 4 } });
         })();
         return ok();
       },

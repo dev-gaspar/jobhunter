@@ -3,6 +3,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from jobhunter.ai.gemini import GeminiQuotaExhaustedError
 from jobhunter.service import check_recipient, prepare_application, send_application
 
 CFG = {
@@ -67,6 +68,14 @@ class TestPrepare(unittest.TestCase):
         self.assertIn("mail-fail", res["error"])
         self.assertIsNotNone(res["cv_path"])
         self.assertEqual(m_email.call_count, 3)
+
+
+    @patch("jobhunter.service.agent_cv", side_effect=GeminiQuotaExhaustedError("q", "modelo-x"))
+    def test_daily_quota_is_not_retried(self, m_cv):
+        res = prepare_application(CFG, JOB, pace=False)
+        self.assertFalse(res["ok"])
+        self.assertIn("cuota diaria", res["error"])
+        self.assertEqual(m_cv.call_count, 1)
 
 
 class TestSend(unittest.TestCase):
