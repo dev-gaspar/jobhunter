@@ -3,13 +3,15 @@
 import re
 import sys
 
+from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 
 from jobhunter.agents.filter import agent_filter
 from jobhunter.applying import apply_to_offer
 from jobhunter.banner import get_banner
 from jobhunter.config import is_configured, load_config
-from jobhunter.offers import extract_emails, was_already_applied
+from jobhunter.constants import OFFER_COOLDOWN_DAYS, RECIPIENT_COOLDOWN_DAYS
+from jobhunter.offers import extract_emails, was_already_applied, was_recipient_contacted
 from jobhunter.storage import load_kb, save_kb
 from jobhunter.ui import console
 
@@ -101,11 +103,20 @@ def cmd_apply(arg=None, test_email=None, dry_run=False):
     a["company"] = company
     a["post_url"] = post_url
 
-    if was_already_applied(kb.get("applications", []), company, title):
-        console.print("  [yellow]![/yellow] Ya aplicaste a esta oferta en los ultimos 30 dias.")
-        if not Confirm.ask("  Aplicar de nuevo?", default=False):
-            console.print("  [dim]Cancelado.[/dim]")
-            return
+    applications = kb.get("applications", [])
+    warnings = []
+    if was_already_applied(applications, company, title):
+        warnings.append("Ya aplicaste a esta oferta en los ultimos "
+                        + str(OFFER_COOLDOWN_DAYS) + " dias.")
+    # En modo prueba el correo va al usuario: no importa si ya se le escribio al reclutador.
+    if not test_email and was_recipient_contacted(applications, email):
+        warnings.append("Ya le escribiste a " + escape(email) + " en los ultimos "
+                        + str(RECIPIENT_COOLDOWN_DAYS) + " dias.")
+    for warning in warnings:
+        console.print("  [yellow]![/yellow] " + warning)
+    if warnings and not Confirm.ask("  Aplicar de nuevo?", default=False):
+        console.print("  [dim]Cancelado.[/dim]")
+        return
 
     console.print()
     res = apply_to_offer(
@@ -113,7 +124,7 @@ def cmd_apply(arg=None, test_email=None, dry_run=False):
         test_email=test_email,
         dry_run=dry_run,
         interactive=True,
-        mode="manual",
+        mode="test" if test_email else "manual",
     )
     if res["status"] == "sent":
         save_kb(kb)
