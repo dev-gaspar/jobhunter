@@ -114,7 +114,7 @@ window.Onboarding = (function () {
       '</div>' +
       '<div class="field"><label>Modelo de IA</label>' +
         '<select class="input" id="ob-model">' + models + '</select>' +
-        '<span class="hint">gemini-3.8-flash es rapido y suficiente para empezar. Puedes cambiarlo luego en Ajustes.</span>' +
+        '<span class="hint">gemini-3.1-flash-lite es rapido y tiene la cuota gratuita mas amplia. Puedes cambiarlo luego en Ajustes.</span>' +
       '</div>'
     );
     qs('#open-aistudio').addEventListener('click', () => api('open_url', 'https://aistudio.google.com/apikey'));
