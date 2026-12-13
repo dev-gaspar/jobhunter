@@ -72,6 +72,72 @@ class AgentFilterTests(unittest.TestCase):
         self.assertIn("Espanol", prompt)
 
 
+class PostTypeGateTests(unittest.TestCase):
+    def _answer(self, post_type, **over):
+        a = {"post_type": post_type, "is_job": True, "job_title": "Backend Dev",
+             "company": "Empresa", "contact_email": "eli@gmail.com", "is_relevant": True}
+        a.update(over)
+        return json.dumps(a)
+
+    @patch("jobhunter.agents.filter.call_gemini")
+    def test_job_seeker_post_is_rejected(self, mock_call):
+        mock_call.return_value = self._answer("job_seeker")
+        result = agent_filter(CFG, "Busco empleo como backend, escribanme a eli@gmail.com")
+        self.assertFalse(result["is_job"])
+        self.assertFalse(result["is_relevant"])
+        self.assertIn("busca empleo", result["relevance_reason"])
+
+    @patch("jobhunter.agents.filter.call_gemini")
+    def test_hiring_post_passes(self, mock_call):
+        mock_call.return_value = self._answer("hiring", company="Acme", contact_email="hr@acme.com")
+        result = agent_filter(CFG, "Buscamos backend dev, CV a hr@acme.com")
+        self.assertTrue(result["is_job"])
+        self.assertTrue(result["is_relevant"])
+
+    @patch("jobhunter.agents.filter.call_gemini")
+    def test_prompt_asks_for_post_type(self, mock_call):
+        mock_call.return_value = json.dumps({"is_job": False})
+        agent_filter(CFG, "post")
+        prompt = mock_call.call_args.args[1]
+        self.assertIn("post_type", prompt)
+        self.assertIn("job_seeker", prompt)
+
+    @patch("jobhunter.agents.filter.call_gemini")
+    def test_non_object_response_is_not_a_job(self, mock_call):
+        mock_call.return_value = json.dumps(["x"])
+        result = agent_filter(CFG, "post")
+        self.assertFalse(result["is_job"])
+
+
+class ContactEmailTests(unittest.TestCase):
+    @patch("jobhunter.agents.filter.call_gemini")
+    def test_email_not_in_post_is_replaced_by_post_email(self, mock_call):
+        mock_call.return_value = json.dumps({
+            "is_job": True, "company": "Acme", "contact_email": "inventado@acme.com",
+            "is_relevant": True,
+        })
+        result = agent_filter(CFG, "Buscamos dev, CV a talento@acme.com")
+        self.assertEqual(result["contact_email"], "talento@acme.com")
+
+    @patch("jobhunter.agents.filter.call_gemini")
+    def test_email_not_in_post_without_alternatives_is_dropped(self, mock_call):
+        mock_call.return_value = json.dumps({
+            "is_job": True, "company": "Acme", "contact_email": "inventado@acme.com",
+            "is_relevant": True,
+        })
+        result = agent_filter(CFG, "Buscamos dev, postula por la web")
+        self.assertIsNone(result["contact_email"])
+
+    @patch("jobhunter.agents.filter.call_gemini")
+    def test_email_match_ignores_case(self, mock_call):
+        mock_call.return_value = json.dumps({
+            "is_job": True, "company": "Acme", "contact_email": "HR@Acme.com",
+            "is_relevant": True,
+        })
+        result = agent_filter(CFG, "Buscamos dev otro@acme.com o hr@acme.com")
+        self.assertEqual(result["contact_email"], "hr@acme.com")
+
+
 class LanguageGateTests(unittest.TestCase):
     def _offer(self, lang):
         return json.dumps({
